@@ -38,7 +38,7 @@
 	.language-switcher button { border:1px solid transparent; border-radius:5px; padding:.35rem .55rem; color:white; background:transparent; cursor:pointer; }
 	.language-switcher button.active { border-color:white; background:#51478c; }
 	.home-actions { display:flex; justify-content:center; gap:1.2rem; }
-	.game-button { width:130px; padding:.8rem 1.2rem; border:1px solid rgba(255,255,255,.65); border-radius:6px; color:white; text-decoration:none; font-weight:700; background:rgba(10,7,24,.55); transition:box-shadow .25s,transform .25s; }
+	.game-button { box-sizing:border-box; width:170px; padding:1rem 1.5rem; border:1px solid rgba(255,255,255,.65); border-radius:6px; color:white; text-decoration:none; font-size:1.15rem; font-weight:700; background:rgba(10,7,24,.55); transition:box-shadow .25s,transform .25s; }
 	.game-button:hover { box-shadow:0 0 22px 5px rgba(215,220,230,.75); transform:translateY(-2px); }
-	@media (max-width:600px) { .home-content{bottom:14%;} }
+	@media (max-width:600px) { .home-content{bottom:14%;} .home-actions{gap:.75rem;} .game-button{width:145px;padding:.85rem 1rem;font-size:1.05rem;} }
 </style>
