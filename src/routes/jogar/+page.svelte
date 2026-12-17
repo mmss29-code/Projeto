@@ -27,9 +27,29 @@
 		finisherEffect: Exclude<ElementalEffect, 'physical'>;
 		finisherSound: AttackSound;
 	};
-	type AttackDraft = Omit<CombatAttack, 'id'>;
-	type ComboDraft = { name: string; level: ComboLevel; attackOne: string; attackTwo: string; attackThree: string };
-
+	type ShopCategory = 'healing' | 'damage' | 'health' | 'defense';
+	type ShopItemId = 'healing' | 'damage' | 'health' | 'defense';
+	type ShopEffect =
+		| { type: 'healing'; amount: number }
+		| { type: 'damage'; amount: number }
+		| { type: 'maxHealth'; amount: number; restoreOnPurchase: boolean }
+		| { type: 'defense'; amount: number };
+	type ShopItem = {
+		id: ShopItemId;
+		category: ShopCategory;
+		name: Record<'pt' | 'en', string>;
+		description: Record<'pt' | 'en', string>;
+		icon: string;
+		basePrice: number;
+		priceMultiplier: number;
+		maxLevel: number | null;
+		effect: ShopEffect;
+	};
+	type PhaseRequirement = {
+		label: string;
+		complete: boolean;
+		kind: 'phase' | 'relic' | 'event';
+	};
 	const characterIds = ['brasa', 'tempestade', 'glacial'] as const;
 	type CharacterId = (typeof characterIds)[number];
 	const characterDefaults: Record<CharacterId, HeroProfile> = {
@@ -78,11 +98,12 @@
 	function createDefaultEnemyProfiles(): Record<string, CombatStats> {
 		const profiles: Record<string, CombatStats> = {};
 		for (let phase = 1; phase <= 4; phase += 1) {
-			for (let index = 0; index < 5; index += 1) {
+			for (let index = 0; index < 6; index += 1) {
+				const bossIndex = phase === 1 ? 4 : 5;
 				profiles[`${phase}-${index}`] = {
 					power: 1 + (phase - 1) * .08,
-					defense: phase - 1 + (index === 4 ? 3 : 1),
-					resistance: Math.min(35, (phase - 1) * 3 + (index === 4 ? 6 : 0)),
+					defense: phase - 1 + (index === bossIndex ? 3 : 1),
+					resistance: Math.min(35, (phase - 1) * 3 + (index === bossIndex ? 6 : 0)),
 					critChance: 5 + phase * 2,
 					critMultiplier: 1.4
 				};
@@ -92,44 +113,97 @@
 	}
 
 	const defaultEnemyProfiles = createDefaultEnemyProfiles();
-	const customizationStorageKey = 'dark-island-combat-customization';
-	const elementalEffects: ElementalEffect[] = ['physical', 'fire', 'electricity', 'ice', 'energy', 'magic'];
-	const finisherEffects: Exclude<ElementalEffect, 'physical'>[] = ['fire', 'electricity', 'ice', 'energy', 'magic'];
-	const attackSounds: AttackSound[] = ['slash', 'impact', 'fire', 'electricity', 'ice', 'energy', 'magic', 'critical'];
-	const attackAnimations: AttackAnimation[] = ['slash', 'thrust', 'burst', 'spin', 'beam'];
-	const blankAttackDraft: AttackDraft = {
-		name: '', kind: 'common', damage: 18, speed: 3, range: 3, effect: 'physical', animation: 'slash', sound: 'slash'
-	};
-	const blankComboDraft: ComboDraft = { name: '', level: 'basic', attackOne: '', attackTwo: '', attackThree: '' };
+	const MAX_HEALING_ITEMS = 8;
+	const MAX_DIFFICULTY_LEVEL = 6;
+	const HEAL_DROP_BASE_CHANCE = .18;
+	const HEAL_DROP_PHASE_BONUS = .025;
+	const HEAL_DROP_ELITE_BONUS = .12;
+	const HEAL_DROP_BOSS_BONUS = .24;
+	const HEALING_AMOUNT = 28;
+	const shopItems: ShopItem[] = [
+		{
+			id: 'healing', category: 'healing',
+			name: { pt: 'Poção de cura', en: 'Healing potion' },
+			description: { pt: `Adiciona 1 cura ao inventário (recupera até ${HEALING_AMOUNT} de vida).`, en: `Adds 1 healing item (restores up to ${HEALING_AMOUNT} health).` },
+			icon: '✚', basePrice: 50, priceMultiplier: 1, maxLevel: null, effect: { type: 'healing', amount: 1 }
+		},
+		{
+			id: 'damage', category: 'damage',
+			name: { pt: 'Lâmina aprimorada', en: 'Sharpened blade' },
+			description: { pt: '+5 de dano por ataque. Até 3 níveis.', en: '+5 damage per attack. Up to 3 levels.' },
+			icon: '⚔', basePrice: 150, priceMultiplier: 1.6, maxLevel: 3, effect: { type: 'damage', amount: 5 }
+		},
+		{
+			id: 'health', category: 'health',
+			name: { pt: 'Vitalidade', en: 'Vitality' },
+			description: { pt: '+20 de vida máxima e recupera 20 de vida ao comprar. Até 3 níveis.', en: '+20 max health and restores 20 health on purchase. Up to 3 levels.' },
+			icon: '♥', basePrice: 200, priceMultiplier: 1.6, maxLevel: 3, effect: { type: 'maxHealth', amount: 20, restoreOnPurchase: true }
+		},
+		{
+			id: 'defense', category: 'defense',
+			name: { pt: 'Armadura reforçada', en: 'Reinforced armor' },
+			description: { pt: 'Reduz em 2 o dano recebido. Até 3 níveis.', en: 'Reduces incoming damage by 2. Up to 3 levels.' },
+			icon: '⬟', basePrice: 175, priceMultiplier: 1.6, maxLevel: 3, effect: { type: 'defense', amount: 2 }
+		}
+	];
+	const shopCategories: ShopCategory[] = ['healing', 'damage', 'health', 'defense'];
+	const relicIcons = ['◉', '♣', '◇', '♥'];
 
-	let screen: 'story' | 'map' | 'battle' | 'result' = 'story';
+	let screen: 'story' | 'map' | 'battle' | 'store' | 'relics' | 'boat' | 'result' = 'story';
 	let selectedPhase = 1;
 	let unlockedPhase = 1;
 	let completedPhase = 0;
 	let phaseIntro = false;
-	let phaseTransition = false;
+	let journeyStarting = false;
 	let resultType: 'victory' | 'loss' | null = null;
 	let enemyIndex = 0;
 	let playerHp = 100;
 	let enemyHp = 80;
 	let language: 'pt' | 'en' = 'pt';
-	let battleMessageKey: 'choose' | 'victory' | 'damaged' | 'healed' | 'full' = 'choose';
+	let battleMessageKey: 'choose' | 'victory' | 'damaged' | 'healed' = 'choose';
 	let lastEnemyAttackIndex = 0;
 	let enemyAttackDamage = 0;
 	let healAmount = 0;
+	let healingItems = 0;
+	let score = 0;
+	let defeatedEnemyCount = 0;
+	let completedPhaseCount = 0;
+	let rewardedEncounters = new Set<string>();
+	let rewardedPhases = new Set<number>();
+	let collectedRelics = new Set<number>();
+	let altarSlots: (number | null)[] = [null, null, null, null];
+	let selectedAltarRelic: number | null = null;
+	let relicEventStarted = false;
+	let relicActivationStarted = false;
+	let relicActivationComplete = false;
+	let relicEventCompleted = false;
+	let phaseFiveJustUnlocked = false;
+	let altarMessage = '';
+	let boatSlots: (number | null)[] = [null, null, null, null];
+	let selectedBoatRelic: number | null = null;
+	let boatActivation = false;
+	let boatPuzzleCompleted = false;
+	let boatMessage = '';
+	let shopPurchasedLevels: Record<ShopItemId, number> = { healing: 0, damage: 0, health: 0, defense: 0 };
+	let damageBonus = 0;
+	let maxHealthBonus = 0;
+	let defenseBonus = 0;
+	let purchaseLock = false;
+	let shopNotice = '';
+	let shopNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+	let lastPurchasedItem: ShopItemId | null = null;
+	let shopScoreAnimating = false;
+	let feedbackMessage = '';
+	let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
 	let specialEnergy = 0;
 	const maxSpecialAttacksPerPhase = 2;
 	let specialUsesRemaining = maxSpecialAttacksPerPhase;
 	let exclusiveUsesRemaining = 1;
-	let playerCharacter: CharacterId = 'brasa';
-	let heroProfiles: Record<CharacterId, HeroProfile> = { ...characterDefaults };
-	let enemyProfiles = { ...defaultEnemyProfiles };
-	let attackLibrary: Record<CharacterId, CombatAttack[]> = { ...defaultAttackLibrary };
-	let comboLibrary: Record<CharacterId, ComboDefinition[]> = { ...defaultComboLibrary };
-	let attackDraft: AttackDraft = { ...blankAttackDraft };
-	let comboDraft: ComboDraft = { ...blankComboDraft };
-	let editingAttackId: string | null = null;
-	let editingComboId: string | null = null;
+	const playerCharacter: CharacterId = 'brasa';
+	const heroProfiles: Record<CharacterId, HeroProfile> = characterDefaults;
+	const enemyProfiles = defaultEnemyProfiles;
+	const attackLibrary: Record<CharacterId, CombatAttack[]> = defaultAttackLibrary;
+	const comboLibrary: Record<CharacterId, ComboDefinition[]> = defaultComboLibrary;
 	let activeAttack: CombatAttack = defaultAttackLibrary.brasa[0];
 	let comboSequence: string[] = [];
 	let comboResetTimer: ReturnType<typeof setTimeout> | null = null;
@@ -142,8 +216,6 @@
 	let lastDamageDealt = 0;
 	let criticalFx = false;
 	let finisherActive = false;
-	let hasActedThisPhase = false;
-	let customizationNotice = '';
 	let actionAnimating = false;
 	let playerAttackFx = false;
 	let enemyAttackFx = false;
@@ -157,82 +229,169 @@
 	onMount(() => {
 		const savedLanguage = localStorage.getItem('dark-island-language');
 		if (savedLanguage === 'pt' || savedLanguage === 'en') language = savedLanguage;
-		loadCombatCustomization();
-		startNewCombo();
 	});
 
 	function setLanguage(nextLanguage: 'pt' | 'en') {
+		if (nextLanguage === language) return;
 		language = nextLanguage;
 		localStorage.setItem('dark-island-language', nextLanguage);
+		feedbackMessage = '';
+		shopNotice = '';
+		altarMessage = '';
+		boatMessage = '';
+		if (feedbackTimer) clearTimeout(feedbackTimer);
+		if (shopNoticeTimer) clearTimeout(shopNoticeTimer);
+		feedbackTimer = null;
+		shopNoticeTimer = null;
 	}
 
 	const translations = {
 		pt: {
+			pageTitle: 'Ilha Sombria - Jogo',
 			storyTitle: 'Sua história começa aqui',
 			story1: 'Após uma forte tempestade, você desperta na praia de uma ilha, durante a noite, próximo aos destroços de um naufrágio. Desorientado, percebe que está sozinho e não consegue encontrar nenhum sinal da tripulação. Ao observar o ambiente, percebe que está em uma ilha cercada por uma vegetação densa. Ao som de animais noturnos, os movimentos entre as árvores e ruídos vindos da floresta criam uma sensação constante de perigo.',
 			story2: 'Enquanto explora a praia, você encontra marcas de pegadas que seguem em direção à floresta e alguns vestígios de uma embarcação. Ao entrar na floresta, você descobre que a ilha está sob o controle de quatro mestres, cada um dominando um território e protegendo um artefato essencial para colocar a embarcação em funcionamento.',
 			mission: 'Sua missão é:',
 			missionItems: ['Explorar a ilha', 'Enfrentar os quatro mestres e sobreviver aos perigos', 'Recuperar os quatro artefatos necessários para utilizar o barco', 'Chegar à embarcação e fugir da ilha'],
-			back: 'Voltar', next: 'Avançar', mapTitle: 'Mapa da Ilha Sombria', selectedPhase: 'Fase selecionada',
+			back: 'Voltar', next: 'Avançar', mapTitle: 'Mapa da Ilha Sombria', mapImageAlt: 'Ilha Sombria sob o céu noturno', selectedPhase: 'Fase selecionada',
+			phaseLocked: 'Fase bloqueada', phaseUnlocked: 'Fase disponível', phaseRequirementTitle: 'Requisitos para desbloquear',
+			phaseRequirement: (phase: number) => `Concluir a Fase ${phase}`,
+			phaseCompletedStatus: 'Concluída', phasePendingStatus: 'Pendente',
+			phaseLockExplanation: 'Conclua os requisitos acima para liberar esta fase.',
+			phaseAvailableFromStart: 'Disponível desde o início da jornada.',
+			phaseFiveRelicsRequirement: 'Recuperar as quatro relíquias',
+			phaseFiveAltarRequirement: 'Encaixar as relíquias e ativar o altar',
+			phaseUnlockedNotice: (phase: number, name: string) => `Nova fase desbloqueada! Fase ${phase} disponível: ${name}.`,
 			difficulty: 'Dificuldade', start: 'Iniciar a jornada', home: 'Home', phase: 'Fase',
 			phaseCompleted: 'Fase concluída!', advancing: 'Avançando para a fase', continuePhase: 'Continuar para a próxima fase', you: 'Você',
 			attack: 'Atacar', quickAttack: 'Rápido', strongAttack: 'Forte', specialAttack: 'Especial',
-			specialEnergy: 'Energia especial', specialUses: 'Usos',
-			maxHealth: 'Vida máxima',
-			exclusiveUses: 'Exclusivo', combatCustomization: 'Personalização de combate', customizationHint: 'Configure seu personagem, ataques, combos e finalização. As alterações ficam salvas neste dispositivo.',
-			character: 'Personagem', attackLibrary: 'Ataques disponíveis', newAttack: 'Novo ataque', edit: 'Editar', delete: 'Excluir', save: 'Salvar', cancel: 'Cancelar',
-			name: 'Nome', type: 'Tipo', common: 'Comum', special: 'Especial', exclusive: 'Exclusivo', damage: 'Dano', speed: 'Velocidade', range: 'Alcance',
-			effect: 'Efeito visual', animation: 'Animação', sound: 'Efeito sonoro', comboEditor: 'Combos', newCombo: 'Novo combo', comboName: 'Nome do combo',
-			comboLevel: 'Nível do combo', basic: 'Simples', advanced: 'Avançado', sequence: 'Sequência de ataques', attributes: 'Atributos de combate',
-			power: 'Poder', defense: 'Defesa', resistance: 'Resistência (%)', critChance: 'Chance crítica (%)', critMultiplier: 'Multiplicador crítico',
-			finisherSettings: 'Finalização cinematográfica', finisherName: 'Nome da finalização', finisherEffect: 'Efeito da finalização',
-			finisherSound: 'Som da finalização',
+			specialEnergy: 'Energia especial', specialUses: 'Usos', exclusiveUses: 'Usos exclusivos',
+			common: 'Comum', special: 'Especial', exclusive: 'Exclusivo', damage: 'Dano', speed: 'Velocidade', range: 'Alcance',
 			criticalHit: 'ACERTO CRÍTICO!', enemyCritical: 'CRÍTICO DO INIMIGO!', comboHit: 'COMBO!', finisherLabel: 'FINALIZAÇÃO', winner: 'Vencedor',
-			noAttacks: 'Crie um ataque para habilitar o combate.', noCombos: 'Nenhum combo cadastrado para este personagem.', customizationSaved: 'Configurações salvas.',
 			physical: 'Físico', fire: 'Fogo', electricity: 'Eletricidade', ice: 'Gelo', energy: 'Energia', magic: 'Magia',
 			slash: 'Corte', thrust: 'Estocada', burst: 'Explosão', spin: 'Giro', beam: 'Rajada',
 			slashSound: 'Lâmina', impactSound: 'Impacto', criticalSound: 'Crítico',
-			heal: 'Curar', backMap: 'Voltar ao mapa', victory: 'Vitória',
+			heal: 'Curar', backMap: 'Voltar ao mapa', victory: 'Vitória', score: 'Pontuação',
+			difficultyNames: ['Muito fácil', 'Fácil', 'Normal', 'Difícil', 'Muito difícil', 'Extremo'],
+			pointsEarned: (points: number) => `+${points} pontos!`,
+			healingCollected: (count: number) => `Cura coletada! Quantidade disponível: ${count}.`,
+			difficultyIncreased: (level: number, name: string) => `Dificuldade aumentada: Nível ${level} - ${name}.`,
 			victoryText: 'Parabéns! Você venceu os inimigos, reuniu os quatro artefatos e fugiu da ilha.',
 			loss: 'Derrota', lossText: 'Você perdeu! Mais sorte da próxima vez. O que quer fazer agora?',
 			backHome: 'Voltar para a home', chooseAction: 'Escolha sua ação.',
 			enemy: 'Inimigo', miniBoss: 'Mini-chefe', boss: 'Chefe final', encounter: 'Confronto',
 			miniBossDefeated: 'Mini-chefe derrotado!', bossDefeated: 'Chefe final derrotado!', playerDefeated: 'Você foi derrotado!',
-			reward: 'Recompensa', full: 'Sua vida já está cheia.',
+			reward: 'Recompensa', currentScore: 'Pontuação atual', currentDifficulty: 'Dificuldade atual',
+			phaseScore: (points: number) => `Bônus de fase: +${points} pontos!`,
+			phaseRewardDescription: 'Relíquia recuperada para avançar na jornada.',
+			journeyBegins: 'A jornada começa agora',
+			phasePresentation: 'Prepare-se para o próximo desafio',
+			healUnavailable: 'Você não tem curas disponíveis.',
+			shopTitle: 'Loja da Jornada',
+			shopSubtitle: 'Prepare-se para o próximo desafio.',
+			shopBalance: 'Pontos disponíveis',
+			shopPhase: (phase: number, name: string) => `Fase ${phase} concluída · ${name}`,
+			buy: 'Comprar',
+			continueJourney: 'Continuar Jornada',
+			insufficientFunds: 'Pontos insuficientes',
+			inventoryFull: 'Inventário de curas cheio',
+			maxUpgrades: 'Nível máximo adquirido',
+			purchaseSuccess: (name: string) => `${name} adquirido!`,
+			shopHealingCount: (purchased: number, available: number, max: number) => `Compradas na loja: ${purchased} · No inventário: ${available}/${max}`,
+			shopUpgradeCount: (purchased: number, max: number) => `Níveis comprados: ${purchased}/${max}`,
+			level: 'Nível',
+			shopCategories: { healing: 'Cura', damage: 'Dano', health: 'Vida', defense: 'Defesa' },
+			relicsTitle: 'As quatro relíquias',
+			relicsIntro: 'As relíquias recuperadas despertam o antigo altar.',
+			relicsInstruction: 'Selecione uma relíquia e encaixe-a no espaço correspondente.',
+			relicPlaced: 'Relíquia encaixada',
+			socketEmpty: 'Encaixe vazio',
+			relicSlotLabels: ['Bacia das marés', 'Santuário das raízes', 'Câmara abissal', 'Altar do coração'],
+			wrongRelicSocket: 'Esta relíquia pertence a outro encaixe.',
+			relicActivation: 'As quatro relíquias foram reunidas!',
+			relicsContinue: 'Levar as relíquias ao barco',
+			boatTitle: 'Fase 5 — A Cabine',
+			boatIntro: 'A cabine guarda o mecanismo que pode tirar você da ilha.',
+			boatInstruction: 'Selecione cada relíquia e coloque-a no compartimento indicado.',
+			boatSlotLabels: ['Bomba d’água', 'Leme', 'Bússola', 'Motor'],
+			boatWrongSlot: 'Esse item não corresponde a este compartimento.',
+			boatActivation: 'O mecanismo desperta. O barco está pronto!',
+			escapeInProgress: 'O barco parte rumo ao horizonte...',
+			escapeTitle: 'Você conseguiu fugir da ilha!',
 			language: 'Idioma', portuguese: 'Português', english: 'English'
 		},
 		en: {
+			pageTitle: 'Dark Island - Game',
 			storyTitle: 'Your story begins here',
 			story1: 'After a powerful storm, you wake up on an island beach at night, near the wreckage of a shipwreck. Disoriented, you realize you are alone and cannot find any sign of the crew. Looking around, you see an island surrounded by dense vegetation. To the sound of nocturnal animals, movements among the trees and noises from the forest create a constant feeling of danger.',
 			story2: 'While exploring the beach, you find footprints leading toward the forest and remains of a vessel. Entering the forest, you discover that the island is controlled by four masters, each ruling a territory and guarding an artifact needed to get the boat working.',
 			mission: 'Your mission:',
 			missionItems: ['Explore the island', 'Face the four masters and survive the dangers', 'Recover the four artifacts needed to operate the boat', 'Reach the vessel and escape the island'],
-			back: 'Back', next: 'Continue', mapTitle: 'Map of the Dark Island', selectedPhase: 'Selected phase',
+			back: 'Back', next: 'Continue', mapTitle: 'Map of the Dark Island', mapImageAlt: 'Dark Island beneath the night sky', selectedPhase: 'Selected phase',
+			phaseLocked: 'Phase locked', phaseUnlocked: 'Phase available', phaseRequirementTitle: 'Unlock requirements',
+			phaseRequirement: (phase: number) => `Complete Phase ${phase}`,
+			phaseCompletedStatus: 'Completed', phasePendingStatus: 'Pending',
+			phaseLockExplanation: 'Complete the requirements above to unlock this phase.',
+			phaseAvailableFromStart: 'Available from the start of the journey.',
+			phaseFiveRelicsRequirement: 'Recover all four relics',
+			phaseFiveAltarRequirement: 'Place the relics and activate the altar',
+			phaseUnlockedNotice: (phase: number, name: string) => `New phase unlocked! Phase ${phase} is available: ${name}.`,
 			difficulty: 'Difficulty', start: 'Start the journey', home: 'Home', phase: 'Phase',
 			phaseCompleted: 'Phase completed!', advancing: 'Advancing to phase', continuePhase: 'Continue to the next phase', you: 'You',
 			attack: 'Attack', quickAttack: 'Quick', strongAttack: 'Heavy', specialAttack: 'Special',
-			specialEnergy: 'Special energy', specialUses: 'Uses',
-			maxHealth: 'Maximum health',
-			exclusiveUses: 'Exclusive', combatCustomization: 'Combat customization', customizationHint: 'Configure your fighter, attacks, combos, and finisher. Changes are saved on this device.',
-			character: 'Character', attackLibrary: 'Available attacks', newAttack: 'New attack', edit: 'Edit', delete: 'Delete', save: 'Save', cancel: 'Cancel',
-			name: 'Name', type: 'Type', common: 'Common', special: 'Special', exclusive: 'Exclusive', damage: 'Damage', speed: 'Speed', range: 'Range',
-			effect: 'Visual effect', animation: 'Animation', sound: 'Sound effect', comboEditor: 'Combos', newCombo: 'New combo', comboName: 'Combo name',
-			comboLevel: 'Combo level', basic: 'Simple', advanced: 'Advanced', sequence: 'Attack sequence', attributes: 'Combat attributes',
-			power: 'Power', defense: 'Defense', resistance: 'Resistance (%)', critChance: 'Critical chance (%)', critMultiplier: 'Critical multiplier',
-			finisherSettings: 'Cinematic finisher', finisherName: 'Finisher name', finisherEffect: 'Finisher effect',
-			finisherSound: 'Finisher sound',
+			specialEnergy: 'Special energy', specialUses: 'Uses', exclusiveUses: 'Exclusive uses',
+			common: 'Common', special: 'Special', exclusive: 'Exclusive', damage: 'Damage', speed: 'Speed', range: 'Range',
 			criticalHit: 'CRITICAL HIT!', enemyCritical: 'ENEMY CRITICAL!', comboHit: 'COMBO!', finisherLabel: 'FINISHER', winner: 'Winner',
-			noAttacks: 'Create an attack to enable combat.', noCombos: 'No combos are registered for this character.', customizationSaved: 'Settings saved.',
 			physical: 'Physical', fire: 'Fire', electricity: 'Electricity', ice: 'Ice', energy: 'Energy', magic: 'Magic',
 			slash: 'Slash', thrust: 'Thrust', burst: 'Burst', spin: 'Spin', beam: 'Blast',
 			slashSound: 'Blade', impactSound: 'Impact', criticalSound: 'Critical',
-			heal: 'Heal', backMap: 'Back to map', victory: 'Victory',
+			heal: 'Heal', backMap: 'Back to map', victory: 'Victory', score: 'Score',
+			difficultyNames: ['Very easy', 'Easy', 'Normal', 'Hard', 'Very hard', 'Extreme'],
+			pointsEarned: (points: number) => `+${points} points!`,
+			healingCollected: (count: number) => `Healing item collected! Available: ${count}.`,
+			difficultyIncreased: (level: number, name: string) => `Difficulty increased: Level ${level} - ${name}.`,
 			victoryText: 'Congratulations! You defeated the enemies, recovered all four artifacts, and escaped the island.',
 			loss: 'Defeat', lossText: 'You lost! Better luck next time. What would you like to do now?',
 			backHome: 'Back to home', chooseAction: 'Choose your action.',
 			enemy: 'Enemy', miniBoss: 'Mini-boss', boss: 'Final boss', encounter: 'Encounter',
 			miniBossDefeated: 'Mini-boss defeated!', bossDefeated: 'Final boss defeated!', playerDefeated: 'You were defeated!',
-			reward: 'Reward', full: 'Your health is already full.',
+			reward: 'Reward', currentScore: 'Current score', currentDifficulty: 'Current difficulty',
+			phaseScore: (points: number) => `Phase bonus: +${points} points!`,
+			phaseRewardDescription: 'Relic recovered to continue the journey.',
+			journeyBegins: 'The journey begins now',
+			phasePresentation: 'Prepare for the next challenge',
+			healUnavailable: 'You have no healing items available.',
+			shopTitle: 'Journey Shop',
+			shopSubtitle: 'Prepare for the next challenge.',
+			shopBalance: 'Available points',
+			shopPhase: (phase: number, name: string) => `Phase ${phase} completed · ${name}`,
+			buy: 'Buy',
+			continueJourney: 'Continue Journey',
+			insufficientFunds: 'Not enough points',
+			inventoryFull: 'Healing inventory is full',
+			maxUpgrades: 'Maximum level reached',
+			purchaseSuccess: (name: string) => `${name} purchased!`,
+			shopHealingCount: (purchased: number, available: number, max: number) => `Bought: ${purchased} · In inventory: ${available}/${max}`,
+			shopUpgradeCount: (purchased: number, max: number) => `Upgrades bought: ${purchased}/${max}`,
+			level: 'Level',
+			shopCategories: { healing: 'Healing', damage: 'Damage', health: 'Health', defense: 'Defense' },
+			relicsTitle: 'The Four Relics',
+			relicsIntro: 'The recovered relics awaken the ancient altar.',
+			relicsInstruction: 'Select a relic and place it in its matching socket.',
+			relicPlaced: 'Relic placed',
+			socketEmpty: 'Empty socket',
+			relicSlotLabels: ['Tide Basin', 'Root Shrine', 'Abyssal Chamber', 'Heart Altar'],
+			wrongRelicSocket: 'This relic belongs in a different socket.',
+			relicActivation: 'The four relics have been reunited!',
+			relicsContinue: 'Bring the relics aboard',
+			boatTitle: 'Phase 5 — The Cabin',
+			boatIntro: 'The cabin holds the mechanism that can get you off the island.',
+			boatInstruction: 'Select each relic and place it in the indicated compartment.',
+			boatSlotLabels: ['Bilge pump', 'Rudder', 'Compass', 'Engine'],
+			boatWrongSlot: 'That item does not belong in this compartment.',
+			boatActivation: 'The mechanism awakens. The boat is ready!',
+			escapeInProgress: 'The boat sails toward the horizon...',
+			escapeTitle: 'You escaped the island!',
 			language: 'Language', portuguese: 'Portuguese', english: 'English'
 		}
 	};
@@ -240,7 +399,6 @@
 	const phases = [
 		{
 			name: { pt: 'Costa Esquecida', en: 'Forgotten Coast' },
-			difficulty: { pt: 'Fácil', en: 'Easy' },
 			enemies: {
 				pt: ['Rato das Sombras', 'Caranguejo Noturno', 'Morcego da Praia', 'Saqueador Naufragado', 'Guardião do Naufrágio'],
 				en: ['Shadow Rat', 'Night Crab', 'Beach Bat', 'Shipwreck Raider', 'Wreck Guardian']
@@ -254,89 +412,88 @@
 		},
 		{
 			name: { pt: 'Floresta Sussurrante', en: 'Whispering Forest' },
-			difficulty: { pt: 'Média', en: 'Medium' },
 			enemies: {
-				pt: ['Lobo da Névoa', 'Aranha Tecelã', 'Espírito Verde', 'Coruja Venenosa', 'Mestre das Raízes'],
-				en: ['Mist Wolf', 'Weaver Spider', 'Green Spirit', 'Venom Owl', 'Root Master']
+				pt: ['Lobo da Névoa', 'Aranha Tecelã', 'Espírito Verde', 'Coruja Venenosa', 'Caçador de Cipós', 'Mestre das Raízes'],
+				en: ['Mist Wolf', 'Weaver Spider', 'Green Spirit', 'Venom Owl', 'Vine Stalker', 'Root Master']
 			},
 			attacks: {
-				pt: ['Uivo da Névoa', 'Teia Paralisante', 'Espinhos Vivos', 'Chuva Tóxica', 'Prisão de Raízes'],
-				en: ['Mist Howl', 'Paralyzing Web', 'Living Thorns', 'Toxic Rain', 'Root Prison']
+				pt: ['Uivo da Névoa', 'Teia Paralisante', 'Espinhos Vivos', 'Chuva Tóxica', 'Laço de Espinhos', 'Prisão de Raízes'],
+				en: ['Mist Howl', 'Paralyzing Web', 'Living Thorns', 'Toxic Rain', 'Thorn Snare', 'Root Prison']
 			},
-			visuals: ['wolf', 'spider', 'spirit', 'owl', 'root-master'],
-			attackPower: [1, 1, 2, 3, 6]
+			visuals: ['wolf', 'spider', 'spirit', 'owl', 'spirit', 'root-master'],
+			attackPower: [1, 1, 2, 3, 3, 6]
 		},
 		{
 			name: { pt: 'Caverna Azul', en: 'Blue Cave' },
-			difficulty: { pt: 'Média', en: 'Medium' },
 			enemies: {
-				pt: ['Peixe Predador', 'Minerador Perdido', 'Golem de Cristal', 'Sereia Abissal', 'Mestre da Água'],
-				en: ['Predatory Fish', 'Lost Miner', 'Crystal Golem', 'Abyssal Siren', 'Water Master']
+				pt: ['Peixe Predador', 'Minerador Perdido', 'Golem de Cristal', 'Sereia Abissal', 'Sentinela de Coral', 'Mestre da Água'],
+				en: ['Predatory Fish', 'Lost Miner', 'Crystal Golem', 'Abyssal Siren', 'Coral Sentinel', 'Water Master']
 			},
 			attacks: {
-				pt: ['Mordida Abissal', 'Picareta Sísmica', 'Estilhaço Cristalino', 'Canto das Profundezas', 'Maré Devastadora'],
-				en: ['Abyssal Bite', 'Seismic Pickaxe', 'Crystal Shards', 'Deepwater Song', 'Crushing Tide']
+				pt: ['Mordida Abissal', 'Picareta Sísmica', 'Estilhaço Cristalino', 'Canto das Profundezas', 'Lança de Coral', 'Maré Devastadora'],
+				en: ['Abyssal Bite', 'Seismic Pickaxe', 'Crystal Shards', 'Deepwater Song', 'Coral Spear', 'Crushing Tide']
 			},
-			visuals: ['fish', 'miner', 'golem', 'siren', 'water-master'],
-			attackPower: [1, 2, 3, 4, 7]
+			visuals: ['fish', 'miner', 'golem', 'siren', 'golem', 'water-master'],
+			attackPower: [1, 2, 3, 4, 4, 7]
 		},
 		{
 			name: { pt: 'Templo Sombrio', en: 'Dark Temple' },
-			difficulty: { pt: 'Difícil', en: 'Hard' },
 			enemies: {
-				pt: ['Sentinela', 'Cavaleiro Negro', 'Quimera', 'Cultista do Vazio', 'Soberano das Sombras'],
-				en: ['Sentinel', 'Black Knight', 'Chimera', 'Void Cultist', 'Shadow Sovereign']
+				pt: ['Sentinela', 'Cavaleiro Negro', 'Quimera', 'Cultista do Vazio', 'Espectro do Templo', 'Soberano das Sombras'],
+				en: ['Sentinel', 'Black Knight', 'Chimera', 'Void Cultist', 'Temple Wraith', 'Shadow Sovereign']
 			},
 			attacks: {
-				pt: ['Lança Espectral', 'Corte da Ruína', 'Sopro Quimérico', 'Ritual do Vazio', 'Eclipse Final'],
-				en: ['Spectral Lance', 'Ruin Slash', 'Chimera Breath', 'Void Ritual', 'Final Eclipse']
+				pt: ['Lança Espectral', 'Corte da Ruína', 'Sopro Quimérico', 'Ritual do Vazio', 'Toque do Vazio', 'Eclipse Final'],
+				en: ['Spectral Lance', 'Ruin Slash', 'Chimera Breath', 'Void Ritual', 'Void Touch', 'Final Eclipse']
 			},
-			visuals: ['sentinel', 'knight', 'chimera', 'cultist', 'sovereign'],
-			attackPower: [2, 3, 3, 4, 8]
+			visuals: ['sentinel', 'knight', 'chimera', 'cultist', 'cultist', 'sovereign'],
+			attackPower: [2, 3, 3, 4, 5, 8]
 		}
 	];
 
 	const phaseRewards = [
 		{
 			name: { pt: 'Pérola da Maré', en: 'Tide Pearl' },
-			description: { pt: 'Recupera até 35 pontos de vida ao avançar.', en: 'Restores up to 35 health when you advance.' },
-			heal: 35
+			description: { pt: 'Relíquia recuperada para avançar na jornada.', en: 'Relic recovered to continue the journey.' }
 		},
 		{
 			name: { pt: 'Amuleto das Raízes', en: 'Root Amulet' },
-			description: { pt: 'Recupera até 40 pontos de vida ao avançar.', en: 'Restores up to 40 health when you advance.' },
-			heal: 40
+			description: { pt: 'Relíquia recuperada para avançar na jornada.', en: 'Relic recovered to continue the journey.' }
 		},
 		{
 			name: { pt: 'Cristal Abissal', en: 'Abyssal Crystal' },
-			description: { pt: 'Recupera até 45 pontos de vida ao avançar.', en: 'Restores up to 45 health when you advance.' },
-			heal: 45
+			description: { pt: 'Relíquia recuperada para avançar na jornada.', en: 'Relic recovered to continue the journey.' }
 		},
 		{
 			name: { pt: 'Coração da Ilha', en: 'Heart of the Island' },
-			description: { pt: 'Relíquia lendária recuperada após derrotar o chefe final.', en: 'A legendary relic claimed after defeating the final boss.' },
-			heal: 0
+			description: { pt: 'Relíquia lendária recuperada após derrotar o chefe final.', en: 'A legendary relic claimed after defeating the final boss.' }
 		}
 	];
 
 	$: t = translations[language];
-	$: enemyVisual = phases[selectedPhase - 1].visuals[enemyIndex];
-	$: enemyAttackName = phases[selectedPhase - 1].attacks[language][lastEnemyAttackIndex];
+	$: activeCombatPhase = phases[Math.min(selectedPhase, phases.length) - 1];
+	$: enemyVisual = activeCombatPhase.visuals[enemyIndex];
+	$: enemyAttackName = activeCombatPhase.attacks[language][lastEnemyAttackIndex];
 	$: battleMessage = battleMessageKey === 'choose'
 		? t.chooseAction
 		: battleMessageKey === 'victory'
-			? (language === 'pt' ? `Vitória! Próximo inimigo: ${phases[selectedPhase - 1].enemies.pt[enemyIndex]}.` : `Victory! Next enemy: ${phases[selectedPhase - 1].enemies.en[enemyIndex]}.`)
+			? (language === 'pt' ? `Vitória! Próximo inimigo: ${activeCombatPhase.enemies.pt[enemyIndex]}.` : `Victory! Next enemy: ${activeCombatPhase.enemies.en[enemyIndex]}.`)
 			: battleMessageKey === 'damaged'
 				? (language === 'pt' ? `${enemyAttackName}! O inimigo causou ${enemyAttackDamage} pontos de dano.` : `${enemyAttackName}! The enemy dealt ${enemyAttackDamage} damage.`)
-				: battleMessageKey === 'healed'
-					? (language === 'pt' ? `Você recuperou ${healAmount} pontos de vida. ${enemyAttackName} causou ${enemyAttackDamage} pontos de dano.` : `You recovered ${healAmount} health. ${enemyAttackName} dealt ${enemyAttackDamage} damage.`)
-					: (language === 'pt' ? `${t.full} ${enemyAttackName} causou ${enemyAttackDamage} pontos de dano.` : `${t.full} ${enemyAttackName} dealt ${enemyAttackDamage} damage.`);
+				: (language === 'pt' ? `Você recuperou ${healAmount} pontos de vida. ${enemyAttackName} causou ${enemyAttackDamage} pontos de dano.` : `You recovered ${healAmount} health. ${enemyAttackName} dealt ${enemyAttackDamage} damage.`);
 	$: selectedAttacks = attackLibrary[playerCharacter];
 	$: selectedCombos = comboLibrary[playerCharacter];
 	$: playerProfile = heroProfiles[playerCharacter];
 	$: enemyProfileKey = `${selectedPhase}-${enemyIndex}`;
 	$: enemyProfile = enemyProfiles[enemyProfileKey];
-	$: playerHealthPercent = Math.max(0, playerHp / playerProfile.maxHp * 100);
+	$: difficultyLevel = getDifficultyLevel(selectedPhase);
+	$: difficultyName = t.difficultyNames[difficultyLevel - 1];
+	$: playerMaxHp = getPlayerMaxHp(selectedPhase);
+	$: playerHealthPercent = Math.max(0, playerHp / playerMaxHp * 100);
+	$: selectedPhaseUnlocked = isPhaseUnlocked(
+		selectedPhase, unlockedPhase, rewardedPhases, collectedRelics, relicEventCompleted, relicActivationComplete
+	);
+	$: selectedPhaseName = getPhaseName(selectedPhase, language, t);
 
 	const mapMatrix = [
 		['~','~','~','~','~','~','~','~','~','~','~'],
@@ -351,188 +508,63 @@
 		{ left: '17.5%', top: '58.5%' },
 		{ left: '63%', top: '77.5%' },
 		{ left: '22.5%', top: '14%' },
-		{ left: '86%', top: '7.5%' }
+		{ left: '86%', top: '7.5%' },
+		{ left: '87%', top: '48%' }
 	];
 
-	function isRecord(value: unknown): value is Record<string, unknown> {
-		return typeof value === 'object' && value !== null;
+	function isPhaseUnlocked(
+		phase: number,
+		highestUnlocked = unlockedPhase,
+		completedPhases = rewardedPhases,
+		relics = collectedRelics,
+		eventCompleted = relicEventCompleted,
+		activationComplete = relicActivationComplete
+	) {
+		if (phase >= 1 && phase <= 4) return phase <= highestUnlocked;
+		return phase === 5
+			&& highestUnlocked >= 5
+			&& completedPhases.has(4)
+			&& relics.size === phaseRewards.length
+			&& eventCompleted
+			&& activationComplete;
 	}
 
-	function isFiniteNumber(value: unknown): value is number {
-		return typeof value === 'number' && Number.isFinite(value);
+	function isPhaseCompleted(phase: number, completedPhases = rewardedPhases, boatCompleted = boatPuzzleCompleted) {
+		return phase === 5 ? boatCompleted : completedPhases.has(phase);
 	}
 
-	function isCharacterId(value: unknown): value is CharacterId {
-		return typeof value === 'string' && characterIds.some((id) => id === value);
+	function getPhaseName(phase: number, currentLanguage = language, translationsForLanguage = t) {
+		return phase === 5 ? translationsForLanguage.boatTitle : phases[phase - 1].name[currentLanguage];
 	}
 
-	function isElementalEffect(value: unknown): value is ElementalEffect {
-		return typeof value === 'string' && elementalEffects.some((effect) => effect === value);
-	}
-
-	function isAttackSound(value: unknown): value is AttackSound {
-		return typeof value === 'string' && attackSounds.some((sound) => sound === value);
-	}
-
-	function isCombatAttack(value: unknown): value is CombatAttack {
-		return isRecord(value)
-			&& typeof value.id === 'string'
-			&& typeof value.name === 'string' && value.name.trim().length > 0 && value.name.length <= 32
-			&& (value.kind === 'common' || value.kind === 'special' || value.kind === 'exclusive')
-			&& isFiniteNumber(value.damage) && value.damage >= 1 && value.damage <= 100
-			&& isFiniteNumber(value.speed) && value.speed >= 1 && value.speed <= 5
-			&& isFiniteNumber(value.range) && value.range >= 1 && value.range <= 5
-			&& isElementalEffect(value.effect)
-			&& typeof value.animation === 'string'
-			&& attackAnimations.some((animation) => animation === value.animation)
-			&& isAttackSound(value.sound);
-	}
-
-	function isComboDefinition(value: unknown): value is ComboDefinition {
-		return isRecord(value)
-			&& typeof value.id === 'string'
-			&& typeof value.name === 'string' && value.name.trim().length > 0 && value.name.length <= 32
-			&& (value.level === 'basic' || value.level === 'advanced')
-			&& Array.isArray(value.attackIds)
-			&& value.attackIds.length === (value.level === 'basic' ? 2 : 3)
-			&& value.attackIds.every((id) => typeof id === 'string');
-	}
-
-	function hasValidCombatStats(value: Record<string, unknown>) {
-		return isFiniteNumber(value.power) && value.power >= .5 && value.power <= 2
-			&& isFiniteNumber(value.defense) && value.defense >= 0 && value.defense <= 30
-			&& isFiniteNumber(value.resistance) && value.resistance >= 0 && value.resistance <= 80
-			&& isFiniteNumber(value.critChance) && value.critChance >= 0 && value.critChance <= 50
-			&& isFiniteNumber(value.critMultiplier) && value.critMultiplier >= 1 && value.critMultiplier <= 3;
-	}
-
-	function isCombatStats(value: unknown): value is CombatStats {
-		return isRecord(value) && hasValidCombatStats(value);
-	}
-
-	function isHeroProfile(value: unknown): value is HeroProfile {
-		return isRecord(value)
-			&& hasValidCombatStats(value)
-			&& typeof value.name === 'string'
-			&& isFiniteNumber(value.maxHp) && value.maxHp >= 50 && value.maxHp <= 180
-			&& typeof value.finisherName === 'string' && value.finisherName.trim().length > 0 && value.finisherName.length <= 40
-			&& isElementalEffect(value.finisherEffect)
-			&& value.finisherEffect !== 'physical'
-			&& isAttackSound(value.finisherSound);
-	}
-
-	function loadCombatCustomization() {
-		const saved = localStorage.getItem(customizationStorageKey);
-		if (!saved) return;
-
-		let parsed: unknown;
-		try {
-			parsed = JSON.parse(saved);
-		} catch (error) {
-			console.error('Unable to read saved combat customization.', error);
-			customizationNotice = language === 'pt' ? 'Não foi possível carregar as configurações salvas.' : 'Saved settings could not be loaded.';
-			return;
+	function getPhaseRequirements(
+		phase: number,
+		completedPhases = rewardedPhases,
+		relics = collectedRelics,
+		eventCompleted = relicEventCompleted,
+		activationComplete = relicActivationComplete,
+		translationsForLanguage = t
+	): PhaseRequirement[] {
+		if (phase === 1) return [];
+		if (phase <= 4) {
+			return [{
+				label: translationsForLanguage.phaseRequirement(phase - 1),
+				complete: completedPhases.has(phase - 1),
+				kind: 'phase'
+			}];
 		}
-		if (!isRecord(parsed)) {
-			console.error('Saved combat customization has an invalid format.');
-			return;
+		if (phase === 5) {
+			return [
+				{ label: translationsForLanguage.phaseRequirement(4), complete: completedPhases.has(4), kind: 'phase' },
+				{ label: translationsForLanguage.phaseFiveRelicsRequirement, complete: relics.size === phaseRewards.length, kind: 'relic' },
+				{ label: translationsForLanguage.phaseFiveAltarRequirement, complete: eventCompleted && activationComplete, kind: 'event' }
+			];
 		}
-
-		if (isCharacterId(parsed.playerCharacter)) playerCharacter = parsed.playerCharacter;
-		if (isRecord(parsed.heroProfiles)) {
-			const profiles = { ...characterDefaults };
-			for (const id of characterIds) {
-				if (isHeroProfile(parsed.heroProfiles[id])) profiles[id] = parsed.heroProfiles[id];
-			}
-			heroProfiles = profiles;
-		}
-		if (isRecord(parsed.attackLibrary)) {
-			const attacks = { ...defaultAttackLibrary };
-			for (const id of characterIds) {
-				const value = parsed.attackLibrary[id];
-				if (Array.isArray(value) && value.every(isCombatAttack)) attacks[id] = value;
-			}
-			attackLibrary = attacks;
-		}
-		if (isRecord(parsed.comboLibrary)) {
-			const combos = { ...defaultComboLibrary };
-			for (const id of characterIds) {
-				const value = parsed.comboLibrary[id];
-				if (Array.isArray(value) && value.every(isComboDefinition)) combos[id] = value;
-			}
-			comboLibrary = combos;
-		}
-		if (isRecord(parsed.enemyProfiles)) {
-			const profiles = { ...defaultEnemyProfiles };
-			for (const key of Object.keys(profiles)) {
-				if (isCombatStats(parsed.enemyProfiles[key])) profiles[key] = parsed.enemyProfiles[key];
-			}
-			enemyProfiles = profiles;
-		}
-	}
-
-	function saveCombatCustomization() {
-		try {
-			const profiles = { ...heroProfiles };
-			for (const id of characterIds) {
-				const profile = profiles[id];
-				profiles[id] = {
-					...profile,
-					power: clampNumber(profile.power, .5, 2, characterDefaults[id].power),
-					maxHp: clampNumber(profile.maxHp, 50, 180, characterDefaults[id].maxHp),
-					defense: clampNumber(profile.defense, 0, 30, characterDefaults[id].defense),
-					resistance: clampNumber(profile.resistance, 0, 80, characterDefaults[id].resistance),
-					critChance: clampNumber(profile.critChance, 0, 50, characterDefaults[id].critChance),
-					critMultiplier: clampNumber(profile.critMultiplier, 1, 3, characterDefaults[id].critMultiplier),
-					finisherName: profile.finisherName.trim().slice(0, 40) || characterDefaults[id].finisherName
-				};
-			}
-			heroProfiles = profiles;
-			const enemies = { ...enemyProfiles };
-			for (const key of Object.keys(enemies)) {
-				const fallback = defaultEnemyProfiles[key];
-				enemies[key] = {
-					...enemies[key],
-					power: clampNumber(enemies[key].power, .5, 2, fallback.power),
-					defense: clampNumber(enemies[key].defense, 0, 30, fallback.defense),
-					resistance: clampNumber(enemies[key].resistance, 0, 80, fallback.resistance),
-					critChance: clampNumber(enemies[key].critChance, 0, 50, fallback.critChance),
-					critMultiplier: clampNumber(enemies[key].critMultiplier, 1, 3, fallback.critMultiplier)
-				};
-			}
-			enemyProfiles = enemies;
-			playerHp = Math.min(playerHp, heroProfiles[playerCharacter].maxHp);
-			localStorage.setItem(customizationStorageKey, JSON.stringify({
-				playerCharacter, heroProfiles, enemyProfiles, attackLibrary, comboLibrary
-			}));
-			customizationNotice = t.customizationSaved;
-		} catch (error) {
-			console.error('Unable to save combat customization.', error);
-			customizationNotice = language === 'pt' ? 'Não foi possível salvar as configurações.' : 'Settings could not be saved.';
-		}
-	}
-
-	function clampNumber(value: number, min: number, max: number, fallback: number) {
-		return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+		return [];
 	}
 
 	function effectLabel(effect: ElementalEffect) {
 		return t[effect];
-	}
-
-	function animationLabel(animation: AttackAnimation) {
-		return t[animation];
-	}
-
-	function soundLabel(sound: AttackSound) {
-		if (sound === 'slash') return t.slashSound;
-		if (sound === 'impact') return t.impactSound;
-		if (sound === 'critical') return t.criticalSound;
-		return t[sound];
-	}
-
-	function comboAttackNames(combo: ComboDefinition) {
-		return combo.attackIds.map((id) => selectedAttacks.find((attack) => attack.id === id)?.name ?? id).join(' → ');
 	}
 
 	function playCombatSound(sound: AttackSound) {
@@ -564,113 +596,6 @@
 		gain.connect(context.destination);
 		oscillator.start(now);
 		oscillator.stop(now + .21);
-	}
-
-	function selectPlayerCharacter(event: Event) {
-		if (hasActedThisPhase || !(event.currentTarget instanceof HTMLSelectElement) || !isCharacterId(event.currentTarget.value)) return;
-		playerCharacter = event.currentTarget.value;
-		playerHp = Math.min(playerHp, heroProfiles[playerCharacter].maxHp);
-		comboSequence = [];
-		const firstAttack = attackLibrary[playerCharacter][0];
-		comboDraft = {
-			...blankComboDraft,
-			attackOne: firstAttack?.id ?? '',
-			attackTwo: attackLibrary[playerCharacter][1]?.id ?? firstAttack?.id ?? '',
-			attackThree: attackLibrary[playerCharacter][2]?.id ?? firstAttack?.id ?? ''
-		};
-		saveCombatCustomization();
-	}
-
-	function startNewAttack() {
-		editingAttackId = null;
-		attackDraft = { ...blankAttackDraft };
-	}
-
-	function editAttack(attack: CombatAttack) {
-		editingAttackId = attack.id;
-		const { id: _id, ...draft } = attack;
-		attackDraft = { ...draft };
-	}
-
-	function saveAttack() {
-		const name = attackDraft.name.trim();
-		if (!name) return;
-		const nextAttack: CombatAttack = {
-			...attackDraft,
-			id: editingAttackId ?? `${playerCharacter}-custom-${Date.now()}`,
-			name,
-			damage: Math.min(100, Math.max(1, attackDraft.damage)),
-			speed: Math.min(5, Math.max(1, attackDraft.speed)),
-			range: Math.min(5, Math.max(1, attackDraft.range))
-		};
-		const attacks = attackLibrary[playerCharacter];
-		attackLibrary = {
-			...attackLibrary,
-			[playerCharacter]: editingAttackId
-				? attacks.map((attack) => attack.id === editingAttackId ? nextAttack : attack)
-				: [...attacks, nextAttack]
-		};
-		editingAttackId = null;
-		attackDraft = { ...blankAttackDraft };
-		saveCombatCustomization();
-	}
-
-	function deleteAttack(id: string) {
-		attackLibrary = { ...attackLibrary, [playerCharacter]: attackLibrary[playerCharacter].filter((attack) => attack.id !== id) };
-		comboLibrary = {
-			...comboLibrary,
-			[playerCharacter]: comboLibrary[playerCharacter].filter((combo) => !combo.attackIds.includes(id))
-		};
-		if (editingAttackId === id) startNewAttack();
-		saveCombatCustomization();
-	}
-
-	function startNewCombo() {
-		editingComboId = null;
-		const attacks = attackLibrary[playerCharacter];
-		comboDraft = {
-			name: '', level: 'basic', attackOne: attacks[0]?.id ?? '',
-			attackTwo: attacks[1]?.id ?? attacks[0]?.id ?? '',
-			attackThree: attacks[2]?.id ?? attacks[0]?.id ?? ''
-		};
-	}
-
-	function editCombo(combo: ComboDefinition) {
-		editingComboId = combo.id;
-		comboDraft = {
-			name: combo.name,
-			level: combo.level,
-			attackOne: combo.attackIds[0] ?? '',
-			attackTwo: combo.attackIds[1] ?? '',
-			attackThree: combo.attackIds[2] ?? ''
-		};
-	}
-
-	function saveCombo() {
-		const attacks = [comboDraft.attackOne, comboDraft.attackTwo, ...(comboDraft.level === 'advanced' ? [comboDraft.attackThree] : [])];
-		if (!comboDraft.name.trim() || attacks.some((id) => !attackLibrary[playerCharacter].some((attack) => attack.id === id))) return;
-		const nextCombo: ComboDefinition = {
-			id: editingComboId ?? `${playerCharacter}-combo-${Date.now()}`,
-			name: comboDraft.name.trim(),
-			level: comboDraft.level,
-			attackIds: attacks
-		};
-		const combos = comboLibrary[playerCharacter];
-		comboLibrary = {
-			...comboLibrary,
-			[playerCharacter]: editingComboId
-				? combos.map((combo) => combo.id === editingComboId ? nextCombo : combo)
-				: [...combos, nextCombo]
-		};
-		editingComboId = null;
-		startNewCombo();
-		saveCombatCustomization();
-	}
-
-	function deleteCombo(id: string) {
-		comboLibrary = { ...comboLibrary, [playerCharacter]: comboLibrary[playerCharacter].filter((combo) => combo.id !== id) };
-		if (editingComboId === id) startNewCombo();
-		saveCombatCustomization();
 	}
 
 	function registerComboStep(attackId: string): { multiplier: number; name: string } {
@@ -710,15 +635,67 @@
 		return { multiplier: 1, name: '' };
 	}
 
-	function enemyMaxHp(phase: number) {
-		return 45 + phase * 8 + enemyIndex * 3 + (enemyIndex === 4 ? 25 + phase * 4 : 0);
+	function getDifficultyLevel(phase: number) {
+		const progress = defeatedEnemyCount + completedPhaseCount + Math.max(0, phase - 1);
+		return Math.min(MAX_DIFFICULTY_LEVEL, 1 + Math.floor(progress / 5));
+	}
+
+	function getPlayerMaxHp(phase: number) {
+		const level = getDifficultyLevel(phase);
+		return heroProfiles[playerCharacter].maxHp + Math.floor((level - 1) / 2) * 5 + maxHealthBonus;
+	}
+
+	function enemyMaxHp(phase: number, index = enemyIndex) {
+		const bossIndex = phases[phase - 1].enemies.pt.length - 1;
+		const baseHealth = 45 + phase * 8 + index * 3 + (index === bossIndex ? 25 + phase * 4 : 0);
+		return Math.round(baseHealth * (1 + (getDifficultyLevel(phase) - 1) * .055));
+	}
+
+	function showFeedback(messages: string[]) {
+		if (!messages.length) return;
+		feedbackMessage = messages.join('\n');
+		if (feedbackTimer) clearTimeout(feedbackTimer);
+		feedbackTimer = setTimeout(() => {
+			feedbackMessage = '';
+			feedbackTimer = null;
+		}, 3200);
+	}
+
+	function rewardDefeatedEnemy() {
+		const encounterKey = `${selectedPhase}-${enemyIndex}`;
+		if (rewardedEncounters.has(encounterKey)) return { points: 0, messages: [] as string[] };
+
+		const previousLevel = getDifficultyLevel(selectedPhase);
+		const isBoss = enemyIndex === phases[selectedPhase - 1].enemies.pt.length - 1;
+		const points = 25 + selectedPhase * 12 + enemyIndex * 14 + (isBoss ? 120 : 0);
+		score += points;
+		defeatedEnemyCount += 1;
+		rewardedEncounters = new Set(rewardedEncounters).add(encounterKey);
+		const messages = [t.pointsEarned(points)];
+
+		const dropChance = Math.min(
+			.72,
+			HEAL_DROP_BASE_CHANCE + selectedPhase * HEAL_DROP_PHASE_BONUS
+				+ (isBoss ? HEAL_DROP_BOSS_BONUS : enemyIndex >= 3 ? HEAL_DROP_ELITE_BONUS : 0)
+		);
+		if (healingItems < MAX_HEALING_ITEMS && Math.random() < dropChance) {
+			healingItems += 1;
+			messages.push(t.healingCollected(healingItems));
+		}
+
+		const nextLevel = getDifficultyLevel(selectedPhase);
+		if (nextLevel > previousLevel) {
+			messages.push(t.difficultyIncreased(nextLevel, t.difficultyNames[nextLevel - 1]));
+		}
+		return { points, messages };
 	}
 
 	function setupBattle(phase: number, resetHealth = true) {
 		selectedPhase = phase;
 		enemyIndex = 0;
-		playerHp = resetHealth ? heroProfiles[playerCharacter].maxHp : Math.min(playerHp, heroProfiles[playerCharacter].maxHp);
-		enemyHp = enemyMaxHp(phase);
+		const maxHealth = getPlayerMaxHp(phase);
+		playerHp = resetHealth ? maxHealth : Math.min(playerHp, maxHealth);
+		enemyHp = enemyMaxHp(phase, 0);
 		battleMessageKey = 'choose';
 		enemyAttackDamage = 0;
 		healAmount = 0;
@@ -735,7 +712,6 @@
 		lastAttackCritical = false;
 		enemyCriticalFx = false;
 		finisherActive = false;
-		hasActedThisPhase = false;
 		actionAnimating = false;
 		playerAttackFx = false;
 		enemyAttackFx = false;
@@ -747,15 +723,28 @@
 	}
 
 	function startJourney() {
-		if (selectedPhase > unlockedPhase) return;
-		setupBattle(selectedPhase);
-		screen = 'battle';
-		phaseIntro = true;
-		setTimeout(() => (phaseIntro = false), 1700);
+		if (!isPhaseUnlocked(selectedPhase) || journeyStarting || (selectedPhase === 5 && boatPuzzleCompleted)) return;
+		const phaseToStart = selectedPhase;
+		journeyStarting = true;
+		setTimeout(() => {
+			if (phaseToStart === 5) {
+				phaseFiveJustUnlocked = false;
+				screen = 'boat';
+				journeyStarting = false;
+				return;
+			}
+			setupBattle(phaseToStart);
+			screen = 'battle';
+			phaseIntro = true;
+			setTimeout(() => {
+				phaseIntro = false;
+				journeyStarting = false;
+			}, 1700);
+		}, 420);
 	}
 
 	function selectPhase(phase: number) {
-		if (phase <= unlockedPhase) selectedPhase = phase;
+		if (!journeyStarting && phase >= 1 && phase <= mapPointPositions.length) selectedPhase = phase;
 	}
 
 	function canUseAttack(attack: CombatAttack) {
@@ -765,9 +754,8 @@
 	}
 
 	function attack(attackToUse: CombatAttack) {
-		if (phaseIntro || phaseTransition || actionAnimating || enemyDefeatedFx || playerDefeatedFx || finisherActive) return;
+		if (phaseIntro || actionAnimating || enemyDefeatedFx || playerDefeatedFx || finisherActive) return;
 		if (!canUseAttack(attackToUse)) return;
-		hasActedThisPhase = true;
 		comboFollowupFx = comboSequence.length > 0;
 		const combo = registerComboStep(attackToUse.id);
 		actionAnimating = true;
@@ -792,6 +780,7 @@
 		const phase = selectedPhase;
 		const profile = heroProfiles[playerCharacter];
 		const targetProfile = enemyProfiles[enemyProfileKey];
+		const level = getDifficultyLevel(phase);
 		if (attackToUse.kind === 'special') {
 			specialEnergy -= 3;
 			specialUsesRemaining -= 1;
@@ -800,24 +789,28 @@
 		} else {
 			specialEnergy = Math.min(3, specialEnergy + 1);
 		}
-		const targetRange = enemyIndex === 4 ? 3 : 2;
+		const targetRange = enemyIndex === phases[selectedPhase - 1].enemies.pt.length - 1 ? 3 : 2;
 		const rangeMultiplier = attackToUse.range >= targetRange ? 1 : .65;
 		const criticalMultiplier = lastAttackCritical ? profile.critMultiplier : 1;
-		const rawDamage = attackToUse.damage * profile.power * combo.multiplier * rangeMultiplier * criticalMultiplier;
-		const damage = Math.max(1, Math.round(rawDamage * (1 - targetProfile.resistance / 100) - targetProfile.defense));
+		const playerPower = profile.power * (1 + (level - 1) * .025);
+		const enemyResistance = Math.min(55, targetProfile.resistance + (level - 1) * 1.5);
+		const enemyDefense = targetProfile.defense + Math.floor((level - 1) / 2);
+		const rawDamage = (attackToUse.damage + damageBonus) * playerPower * combo.multiplier * rangeMultiplier * criticalMultiplier;
+		const damage = Math.max(1, Math.round(rawDamage * (1 - enemyResistance / 100) - enemyDefense));
 		lastDamageDealt = damage;
 		enemyHp -= damage;
 		if (enemyHp <= 0) {
 			enemyDefeatedFx = true;
-			if (enemyIndex === 4) {
+			const reward = rewardDefeatedEnemy();
+			if (enemyIndex === phases[selectedPhase - 1].enemies.pt.length - 1) {
 				bossDefeatedFx = true;
-				completePhase();
+				completePhase(reward.messages);
 				return;
 			}
+			showFeedback(reward.messages);
 			setTimeout(() => {
 				enemyIndex += 1;
-				enemyHp = enemyMaxHp(phase);
-				playerHp = Math.min(heroProfiles[playerCharacter].maxHp, playerHp + 8);
+				enemyHp = enemyMaxHp(phase, enemyIndex);
 				battleMessageKey = 'victory';
 				enemyDefeatedFx = false;
 			}, Math.max(480, attackDurationMs));
@@ -832,12 +825,17 @@
 		enemyAttackFx = true;
 		playerHitFx = true;
 		const enemyProfile = enemyProfiles[enemyProfileKey];
-		const rawDamage = (3 + selectedPhase + Math.floor(Math.random() * 5) + phases[selectedPhase - 1].attackPower[enemyIndex]) * enemyProfile.power;
-		const critical = Math.random() * 100 < enemyProfile.critChance;
+		const level = getDifficultyLevel(selectedPhase);
+		const rawDamage = (3 + selectedPhase + Math.floor(Math.random() * 5) + phases[selectedPhase - 1].attackPower[enemyIndex])
+			* enemyProfile.power * (1 + (level - 1) * .045);
+		const criticalChance = Math.min(35, enemyProfile.critChance + (level - 1) * 1.5);
+		const critical = Math.random() * 100 < criticalChance;
+		const playerDefense = heroProfiles[playerCharacter].defense + Math.floor((level - 1) / 2) + defenseBonus;
+		const playerResistance = Math.min(45, heroProfiles[playerCharacter].resistance + (level - 1));
 		const damage = Math.max(1, Math.round(
 			rawDamage * (critical ? enemyProfile.critMultiplier : 1)
-			* (1 - heroProfiles[playerCharacter].resistance / 100)
-			- heroProfiles[playerCharacter].defense
+			* (1 - playerResistance / 100)
+			- playerDefense
 		));
 		playerHp -= damage;
 		enemyAttackDamage = damage;
@@ -857,8 +855,9 @@
 	}
 
 	function heal() {
-		if (phaseIntro || phaseTransition || actionAnimating || enemyDefeatedFx || playerDefeatedFx || finisherActive) return;
-		hasActedThisPhase = true;
+		if (phaseIntro || actionAnimating || enemyDefeatedFx || playerDefeatedFx || finisherActive
+			|| healingItems === 0 || playerHp >= playerMaxHp) return;
+		healingItems -= 1;
 		actionAnimating = true;
 		setTimeout(() => {
 			actionAnimating = false;
@@ -866,37 +865,212 @@
 			playerHitFx = false;
 			enemyCriticalFx = false;
 		}, 560);
-		const healed = Math.min(22, heroProfiles[playerCharacter].maxHp - playerHp);
+		const healed = Math.min(HEALING_AMOUNT, playerMaxHp - playerHp);
 		playerHp += healed;
 		healAmount = healed;
-		battleMessageKey = healed ? 'healed' : 'full';
+		battleMessageKey = 'healed';
 		enemyAttack(true);
 	}
 
-	function completePhase() {
+	function completePhase(messages: string[]) {
+		const previousLevel = getDifficultyLevel(selectedPhase);
 		completedPhase = selectedPhase;
-		playerHp = Math.min(heroProfiles[playerCharacter].maxHp, playerHp + phaseRewards[selectedPhase - 1].heal);
+		if (!rewardedPhases.has(selectedPhase)) {
+			const phaseBonus = 150 + selectedPhase * 50;
+			score += phaseBonus;
+			completedPhaseCount += 1;
+			rewardedPhases = new Set(rewardedPhases).add(selectedPhase);
+			collectedRelics = new Set(collectedRelics).add(selectedPhase - 1);
+			messages.push(t.phaseScore(phaseBonus));
+		}
+		const nextLevel = getDifficultyLevel(selectedPhase);
+		if (nextLevel > previousLevel) {
+			messages.push(t.difficultyIncreased(nextLevel, t.difficultyNames[nextLevel - 1]));
+		}
+		showFeedback(messages);
 		finisherActive = true;
 		playCombatSound(heroProfiles[playerCharacter].finisherSound);
 		if (selectedPhase < 4) unlockedPhase = Math.max(unlockedPhase, selectedPhase + 1);
 		setTimeout(() => {
 			finisherActive = false;
 			if (selectedPhase === 4) {
-				resultType = 'victory';
-				screen = 'result';
+				if (!relicEventCompleted && !relicEventStarted && collectedRelics.size === phaseRewards.length) {
+					relicEventStarted = true;
+					screen = 'relics';
+				} else {
+					screen = 'store';
+				}
 			} else {
-				phaseTransition = true;
+				screen = 'store';
 			}
 		}, 2000);
 	}
 
-	function continueToNextPhase() {
-		if (!phaseTransition || selectedPhase >= 4) return;
-		phaseTransition = false;
-		selectedPhase += 1;
-		setupBattle(selectedPhase, false);
+	function continueFromRelicEvent() {
+		if (screen !== 'relics' || !relicActivationComplete) return;
+		screen = 'store';
+		shopNotice = '';
+	}
+
+	function shopItemPrice(item: ShopItem, purchasedLevels = shopPurchasedLevels) {
+		return Math.round(item.basePrice * item.priceMultiplier ** purchasedLevels[item.id]);
+	}
+
+	function canBuyShopItem(
+		item: ShopItem,
+		currentScore = score,
+		isPurchaseLocked = purchaseLock,
+		purchasedLevels = shopPurchasedLevels,
+		inventoryCount = healingItems
+	) {
+		const atMaxLevel = item.maxLevel !== null && purchasedLevels[item.id] >= item.maxLevel;
+		const inventoryFull = item.effect.type === 'healing' && inventoryCount >= MAX_HEALING_ITEMS;
+		return !isPurchaseLocked && currentScore >= shopItemPrice(item, purchasedLevels) && !atMaxLevel && !inventoryFull;
+	}
+
+	function shopItemStatus(item: ShopItem, purchasedLevels = shopPurchasedLevels, inventoryCount = healingItems, maxHealingItems = MAX_HEALING_ITEMS, translationsForLanguage = t) {
+		if (item.effect.type === 'healing') {
+			return translationsForLanguage.shopHealingCount(purchasedLevels[item.id], inventoryCount, maxHealingItems);
+		}
+		return translationsForLanguage.shopUpgradeCount(purchasedLevels[item.id], item.maxLevel ?? 0);
+	}
+
+	function shopItemAvailability(
+		item: ShopItem,
+		currentScore = score,
+		purchasedLevels = shopPurchasedLevels,
+		inventoryCount = healingItems,
+		maxHealingItems = MAX_HEALING_ITEMS,
+		translationsForLanguage = t
+	) {
+		if (item.effect.type === 'healing' && inventoryCount >= maxHealingItems) return translationsForLanguage.inventoryFull;
+		if (item.maxLevel !== null && purchasedLevels[item.id] >= item.maxLevel) return translationsForLanguage.maxUpgrades;
+		if (currentScore < shopItemPrice(item, purchasedLevels)) return translationsForLanguage.insufficientFunds;
+		return '';
+	}
+
+	function buyShopItem(item: ShopItem) {
+		if (screen !== 'store' || !canBuyShopItem(item)) return;
+		const price = shopItemPrice(item);
+		purchaseLock = true;
+		score -= price;
+		shopPurchasedLevels = { ...shopPurchasedLevels, [item.id]: shopPurchasedLevels[item.id] + 1 };
+		switch (item.effect.type) {
+			case 'healing':
+				healingItems = Math.min(MAX_HEALING_ITEMS, healingItems + item.effect.amount);
+				break;
+			case 'damage':
+				damageBonus += item.effect.amount;
+				break;
+			case 'maxHealth': {
+				const previousMaxHealth = getPlayerMaxHp(selectedPhase);
+				maxHealthBonus += item.effect.amount;
+				const nextMaxHealth = getPlayerMaxHp(selectedPhase);
+				const restoredHealth = item.effect.restoreOnPurchase ? nextMaxHealth - previousMaxHealth : 0;
+				playerHp = Math.min(nextMaxHealth, playerHp + restoredHealth);
+				break;
+			}
+			case 'defense':
+				defenseBonus += item.effect.amount;
+				break;
+		}
+		lastPurchasedItem = item.id;
+		shopScoreAnimating = true;
+		shopNotice = t.purchaseSuccess(item.name[language]);
+		if (shopNoticeTimer) clearTimeout(shopNoticeTimer);
+		shopNoticeTimer = setTimeout(() => {
+			shopNotice = '';
+			shopNoticeTimer = null;
+		}, 2400);
+		setTimeout(() => {
+			purchaseLock = false;
+			lastPurchasedItem = null;
+			shopScoreAnimating = false;
+		}, 420);
+	}
+
+	function continueFromShop() {
+		if (screen !== 'store' || purchaseLock) return;
+		shopNotice = '';
+		if (selectedPhase === 4) {
+			if (!isPhaseUnlocked(5)) return;
+			selectedPhase = 5;
+			screen = 'map';
+			return;
+		}
+		const previousLevel = getDifficultyLevel(selectedPhase);
+		setupBattle(selectedPhase + 1, false);
+		const nextLevel = getDifficultyLevel(selectedPhase);
+		screen = 'battle';
 		phaseIntro = true;
-		setTimeout(() => (phaseIntro = false), 1700);
+		setTimeout(() => {
+			phaseIntro = false;
+			if (nextLevel > previousLevel) {
+				showFeedback([t.difficultyIncreased(nextLevel, t.difficultyNames[nextLevel - 1])]);
+			}
+		}, 1700);
+	}
+
+	function selectAltarRelic(relicIndex: number) {
+		if (relicActivationStarted || altarSlots.includes(relicIndex) || !collectedRelics.has(relicIndex)) return;
+		selectedAltarRelic = relicIndex;
+		altarMessage = '';
+	}
+
+	function placeAltarRelic(slotIndex: number) {
+		if (relicActivationStarted || selectedAltarRelic === null || altarSlots[slotIndex] !== null) return;
+		if (selectedAltarRelic !== slotIndex) {
+			altarMessage = t.wrongRelicSocket;
+			return;
+		}
+		const nextSlots = [...altarSlots];
+		nextSlots[slotIndex] = selectedAltarRelic;
+		altarSlots = nextSlots;
+		selectedAltarRelic = null;
+		altarMessage = '';
+		playCombatSound('magic');
+		if (nextSlots.every((relic) => relic !== null)) {
+			relicActivationStarted = true;
+			altarMessage = t.relicActivation;
+			playCombatSound('electricity');
+			setTimeout(() => {
+				relicActivationComplete = true;
+				relicEventCompleted = true;
+				unlockedPhase = Math.max(unlockedPhase, 5);
+				phaseFiveJustUnlocked = true;
+			}, 2800);
+		}
+	}
+
+	function selectBoatRelic(relicIndex: number) {
+		if (boatActivation || boatPuzzleCompleted || boatSlots.includes(relicIndex) || !collectedRelics.has(relicIndex)) return;
+		selectedBoatRelic = relicIndex;
+		boatMessage = '';
+	}
+
+	function placeBoatRelic(slotIndex: number) {
+		if (boatActivation || boatPuzzleCompleted || selectedBoatRelic === null || boatSlots[slotIndex] !== null) return;
+		if (selectedBoatRelic !== slotIndex) {
+			boatMessage = t.boatWrongSlot;
+			return;
+		}
+		const nextSlots = [...boatSlots];
+		nextSlots[slotIndex] = selectedBoatRelic;
+		boatSlots = nextSlots;
+		selectedBoatRelic = null;
+		boatMessage = '';
+		playCombatSound('impact');
+		if (nextSlots.every((relic) => relic !== null)) {
+			boatActivation = true;
+			boatMessage = t.boatActivation;
+			playCombatSound('electricity');
+			setTimeout(() => {
+				boatPuzzleCompleted = true;
+				boatActivation = false;
+				resultType = 'victory';
+				screen = 'result';
+			}, 3600);
+		}
 	}
 
 	function returnToMap() {
@@ -910,12 +1084,52 @@
 		unlockedPhase = 1;
 		completedPhase = 0;
 		resultType = null;
+		score = 0;
+		healingItems = 0;
+		defeatedEnemyCount = 0;
+		completedPhaseCount = 0;
+		rewardedEncounters = new Set();
+		rewardedPhases = new Set();
+		collectedRelics = new Set();
+		altarSlots = [null, null, null, null];
+		selectedAltarRelic = null;
+		relicEventStarted = false;
+		relicActivationStarted = false;
+		relicActivationComplete = false;
+		relicEventCompleted = false;
+		phaseFiveJustUnlocked = false;
+		altarMessage = '';
+		boatSlots = [null, null, null, null];
+		selectedBoatRelic = null;
+		boatActivation = false;
+		boatPuzzleCompleted = false;
+		boatMessage = '';
+		shopPurchasedLevels = { healing: 0, damage: 0, health: 0, defense: 0 };
+		damageBonus = 0;
+		maxHealthBonus = 0;
+		defenseBonus = 0;
+		purchaseLock = false;
+		shopNotice = '';
+		lastPurchasedItem = null;
+		shopScoreAnimating = false;
+		if (shopNoticeTimer) clearTimeout(shopNoticeTimer);
+		shopNoticeTimer = null;
+		if (feedbackTimer) clearTimeout(feedbackTimer);
+		feedbackTimer = null;
+		feedbackMessage = '';
+		journeyStarting = false;
 	}
 </script>
 
-<svelte:head><title>Dark Island - Jogo</title></svelte:head>
+<svelte:head><title>{t.pageTitle}</title></svelte:head>
 
-<main class="game-page" class:map-screen={screen === 'map'} class:phase-one-battle={screen === 'battle' && selectedPhase === 1}>
+<main
+	class="game-page"
+	class:map-screen={screen === 'map'}
+	class:combat-layout={screen === 'battle'}
+	class:phase-one-battle={screen === 'battle' && selectedPhase === 1}
+	class:phase-two-battle={screen === 'battle' && selectedPhase === 2}
+>
 	<div class="language-switcher" role="group" aria-label={t.language}>
 		<span>{t.language}</span>
 		<button class:active={language === 'pt'} aria-pressed={language === 'pt'} on:click={() => setLanguage('pt')}>{t.portuguese}</button>
@@ -935,10 +1149,10 @@
 			</div>
 		</section>
 	{:else if screen === 'map'}
-		<section class="map-layout">
+		<section class="map-layout" class:journey-exiting={journeyStarting}>
 			<div class="map-panel">
-				<div class="island-map" aria-label="Mapa da ilha">
-					<img src="/images/dark-island-map.jpeg" alt="Ilha Sombria sob o céu noturno" />
+				<div class="island-map" aria-label={t.mapTitle}>
+					<img src="/images/dark-island-map.jpeg" alt={t.mapImageAlt} />
 					<div class="map-matrix" aria-hidden="true">
 						<table>
 							{#each mapMatrix as row}
@@ -952,177 +1166,118 @@
 					</div>
 					{#each mapPointPositions as position, index}
 						{@const phase = index + 1}
+						{@const phaseUnlocked = isPhaseUnlocked(phase, unlockedPhase, rewardedPhases, collectedRelics, relicEventCompleted, relicActivationComplete)}
 						<button
 							class="map-point"
 							class:selected={selectedPhase === phase}
-							class:locked={phase > unlockedPhase}
-							class:completed={phase <= completedPhase}
+							class:locked={!phaseUnlocked}
+							class:unlocked={phaseUnlocked}
+							class:completed={isPhaseCompleted(phase, rewardedPhases, boatPuzzleCompleted)}
+							class:newly-unlocked={phase === 5 && phaseFiveJustUnlocked}
 							style={`left:${position.left}; top:${position.top};`}
 							on:click={() => selectPhase(phase)}
-							title={`Fase ${phase}`}
-						>{phase}</button>
+							aria-pressed={selectedPhase === phase}
+							aria-label={`${t.phase} ${phase}: ${getPhaseName(phase, language, t)}`}
+							title={`${t.phase} ${phase}: ${getPhaseName(phase, language, t)}`}
+						>
+							<span>{phase}</span>
+							{#if !phaseUnlocked}
+								<svg class="map-point-lock" viewBox="0 0 16 18" aria-hidden="true">
+									<rect x="2" y="7" width="12" height="9" rx="2" />
+									<path d="M5 7V5a3 3 0 0 1 6 0v2" />
+								</svg>
+							{/if}
+						</button>
 					{/each}
 				</div>
 			</div>
 			<aside class="journey-panel">
 				<div class="journey-card">
+					{#if phaseFiveJustUnlocked}
+						<p class="phase-unlock-notice" role="status" aria-live="polite">{t.phaseUnlockedNotice(5, t.boatTitle)}</p>
+					{/if}
 					<p class="eyebrow">{t.selectedPhase}</p>
+					<div class={`phase-preview phase-preview-${selectedPhase}`} class:preview-locked={!selectedPhaseUnlocked} role="img" aria-label={`${t.phase} ${selectedPhase}: ${selectedPhaseName}`}>
+						<span>{t.phase} {selectedPhase}</span>
+						{#if !selectedPhaseUnlocked}
+							<svg class="phase-preview-lock" viewBox="0 0 32 36" aria-hidden="true">
+								<rect x="3" y="15" width="26" height="19" rx="4" />
+								<path d="M9 15V10a7 7 0 0 1 14 0v5" />
+							</svg>
+						{/if}
+					</div>
 					<div class="phase-heading">
 						<span class="phase-number">{selectedPhase}</span>
-						<h2>{phases[selectedPhase - 1].name[language]}</h2>
+						<h2>{selectedPhaseName}</h2>
 					</div>
-					<p class="difficulty-row">
-						<span>{t.difficulty}</span>
-						<strong class="difficulty-value">{phases[selectedPhase - 1].difficulty[language]}</strong>
-					</p>
-					<button class="primary" disabled={selectedPhase > unlockedPhase} on:click={startJourney}>{t.start}</button>
+					<div
+						class="phase-availability"
+						class:available={selectedPhaseUnlocked}
+						class:completed={isPhaseCompleted(selectedPhase, rewardedPhases, boatPuzzleCompleted)}
+						role="status"
+					>
+						<span aria-hidden="true">{selectedPhaseUnlocked ? '✓' : '🔒'}</span>
+						<strong>
+							{selectedPhase === 5 && boatPuzzleCompleted
+								? t.phaseCompleted
+								: selectedPhaseUnlocked ? t.phaseUnlocked : t.phaseLocked}
+						</strong>
+					</div>
+					{#if selectedPhase === 1}
+						<p class="phase-requirement-summary">{t.phaseAvailableFromStart}</p>
+					{:else}
+						<section class="phase-requirements" aria-labelledby="phase-requirements-title">
+							<h3 id="phase-requirements-title">{t.phaseRequirementTitle}</h3>
+							<ul>
+								{#each getPhaseRequirements(selectedPhase, rewardedPhases, collectedRelics, relicEventCompleted, relicActivationComplete, t) as requirement}
+									<li class:requirement-complete={requirement.complete}>
+										<span class={`requirement-icon requirement-${requirement.kind}`} aria-hidden="true">
+											{requirement.complete ? '✓' : requirement.kind === 'phase' ? '🔒' : '◇'}
+										</span>
+										<span class="requirement-label">{requirement.label}</span>
+										<strong>{requirement.complete ? t.phaseCompletedStatus : t.phasePendingStatus}</strong>
+									</li>
+								{/each}
+							</ul>
+						</section>
+						{#if !selectedPhaseUnlocked}
+							<p class="phase-lock-explanation">{t.phaseLockExplanation}</p>
+						{/if}
+					{/if}
+					{#if selectedPhase < 5}
+						<p class="difficulty-row">
+							<span>{t.difficulty}</span>
+							<strong class="difficulty-value">{t.level} {difficultyLevel} · {difficultyName}</strong>
+						</p>
+					{/if}
+					<button
+						class="primary start-journey"
+						class:starting={journeyStarting}
+						disabled={!selectedPhaseUnlocked || journeyStarting || (selectedPhase === 5 && boatPuzzleCompleted)}
+						on:click={startJourney}
+					>{t.start}</button>
 					<a class="home-link" href="/"><span aria-hidden="true">←</span>{t.home}</a>
 				</div>
 			</aside>
 		</section>
 	{:else if screen === 'battle'}
-		<section class="battle" class:finisher-active={finisherActive} class:combat-overlay-active={phaseIntro || phaseTransition || enemyDefeatedFx || playerDefeatedFx || finisherActive}>
+		<section class="battle" class:finisher-active={finisherActive}>
 			<button
 				class="battle-back-map"
-				disabled={actionAnimating || phaseIntro || phaseTransition || enemyDefeatedFx || playerDefeatedFx || finisherActive}
+				disabled={actionAnimating || phaseIntro || enemyDefeatedFx || playerDefeatedFx || finisherActive}
 				on:click={() => screen = 'map'}
 			>{t.backMap}</button>
 			<header>
-				<div><span>{t.phase} {selectedPhase}</span><strong>{phases[selectedPhase - 1].name[language]}</strong></div>
 				<div class="battle-header-meta">
-					<div class="difficulty">{phases[selectedPhase - 1].difficulty[language]}</div>
-					<div class="encounter-progress">{t.encounter} {enemyIndex + 1}/5</div>
+					<div class="difficulty">{t.level} {difficultyLevel} · {difficultyName}</div>
+					<div class="score-display"><span>{t.score}</span><strong>{score}</strong></div>
+					<div class="healing-count">{t.heal}: {healingItems}/{MAX_HEALING_ITEMS}</div>
+					<div class="encounter-progress">{t.encounter} {enemyIndex + 1}/{phases[selectedPhase - 1].enemies[language].length}</div>
 				</div>
 			</header>
-			<details class="combat-customizer">
-				<summary>{t.combatCustomization}</summary>
-				<div class="combat-customizer-panel">
-					<p class="customization-hint">{t.customizationHint}</p>
-					<p class="customization-notice" aria-live="polite">{customizationNotice}</p>
-					<div class="combat-customizer-grid">
-						<section class="customizer-section">
-							<h3>{t.character} &amp; {t.attributes}</h3>
-							<label class="customizer-field">
-								<span>{t.character}</span>
-								<select bind:value={playerCharacter} on:change={selectPlayerCharacter} disabled={hasActedThisPhase || actionAnimating || finisherActive}>
-									{#each characterIds as characterId}
-										<option value={characterId}>{heroProfiles[characterId].name}</option>
-									{/each}
-								</select>
-							</label>
-							<div class="customizer-fields">
-								<label class="customizer-field"><span>{t.power}</span><input type="number" min="0.5" max="2" step="0.05" bind:value={heroProfiles[playerCharacter].power} on:change={saveCombatCustomization} /></label>
-								<label class="customizer-field"><span>{t.maxHealth}</span><input type="number" min="50" max="180" step="5" bind:value={heroProfiles[playerCharacter].maxHp} on:change={saveCombatCustomization} /></label>
-								<label class="customizer-field"><span>{t.defense}</span><input type="number" min="0" max="30" step="1" bind:value={heroProfiles[playerCharacter].defense} on:change={saveCombatCustomization} /></label>
-								<label class="customizer-field"><span>{t.resistance}</span><input type="number" min="0" max="80" step="1" bind:value={heroProfiles[playerCharacter].resistance} on:change={saveCombatCustomization} /></label>
-								<label class="customizer-field"><span>{t.critChance}</span><input type="number" min="0" max="50" step="1" bind:value={heroProfiles[playerCharacter].critChance} on:change={saveCombatCustomization} /></label>
-								<label class="customizer-field"><span>{t.critMultiplier}</span><input type="number" min="1" max="3" step="0.1" bind:value={heroProfiles[playerCharacter].critMultiplier} on:change={saveCombatCustomization} /></label>
-							</div>
-							<h4>{t.enemy}: {phases[selectedPhase - 1].enemies[language][enemyIndex]}</h4>
-							<div class="customizer-fields">
-								<label class="customizer-field"><span>{t.power}</span><input type="number" min="0.5" max="2" step="0.05" bind:value={enemyProfiles[enemyProfileKey].power} on:change={saveCombatCustomization} /></label>
-								<label class="customizer-field"><span>{t.defense}</span><input type="number" min="0" max="30" step="1" bind:value={enemyProfiles[enemyProfileKey].defense} on:change={saveCombatCustomization} /></label>
-								<label class="customizer-field"><span>{t.resistance}</span><input type="number" min="0" max="80" step="1" bind:value={enemyProfiles[enemyProfileKey].resistance} on:change={saveCombatCustomization} /></label>
-								<label class="customizer-field"><span>{t.critChance}</span><input type="number" min="0" max="50" step="1" bind:value={enemyProfiles[enemyProfileKey].critChance} on:change={saveCombatCustomization} /></label>
-								<label class="customizer-field"><span>{t.critMultiplier}</span><input type="number" min="1" max="3" step="0.1" bind:value={enemyProfiles[enemyProfileKey].critMultiplier} on:change={saveCombatCustomization} /></label>
-							</div>
-							<h4>{t.finisherSettings}</h4>
-							<label class="customizer-field"><span>{t.finisherName}</span><input maxlength="40" bind:value={heroProfiles[playerCharacter].finisherName} on:change={saveCombatCustomization} /></label>
-							<div class="customizer-fields">
-								<label class="customizer-field">
-									<span>{t.finisherEffect}</span>
-									<select bind:value={heroProfiles[playerCharacter].finisherEffect} on:change={saveCombatCustomization}>
-										{#each finisherEffects as effect}<option value={effect}>{effectLabel(effect)}</option>{/each}
-									</select>
-								</label>
-								<label class="customizer-field">
-									<span>{t.finisherSound}</span>
-									<select bind:value={heroProfiles[playerCharacter].finisherSound} on:change={saveCombatCustomization}>
-										{#each attackSounds as sound}<option value={sound}>{soundLabel(sound)}</option>{/each}
-									</select>
-								</label>
-							</div>
-						</section>
-
-						<section class="customizer-section">
-							<h3>{t.attackLibrary}</h3>
-							<div class="customizer-list">
-								{#each selectedAttacks as move (move.id)}
-									<div class="customizer-list-item">
-										<div>
-											<strong>{move.name}</strong>
-											<small>{t[move.kind]} · {move.damage} {t.damage} · {t.speed} {move.speed} · {t.range} {move.range} · {effectLabel(move.effect)}</small>
-											<small>{animationLabel(move.animation)} · {soundLabel(move.sound)}</small>
-										</div>
-										<div class="item-actions">
-											<button type="button" class="secondary compact-button" on:click={() => editAttack(move)}>{t.edit}</button>
-											<button type="button" class="secondary compact-button danger-button" on:click={() => deleteAttack(move.id)}>{t.delete}</button>
-										</div>
-									</div>
-								{:else}
-									<p>{t.noAttacks}</p>
-								{/each}
-							</div>
-							<button type="button" class="secondary editor-new-button" on:click={startNewAttack}>{t.newAttack}</button>
-							<form class="customizer-form" on:submit|preventDefault={saveAttack}>
-								<label class="customizer-field"><span>{t.name}</span><input bind:value={attackDraft.name} maxlength="32" required /></label>
-								<div class="customizer-fields">
-									<label class="customizer-field"><span>{t.type}</span><select bind:value={attackDraft.kind}><option value="common">{t.common}</option><option value="special">{t.special}</option><option value="exclusive">{t.exclusive}</option></select></label>
-									<label class="customizer-field"><span>{t.damage}</span><input type="number" min="1" max="100" bind:value={attackDraft.damage} required /></label>
-									<label class="customizer-field"><span>{t.speed}</span><input type="number" min="1" max="5" bind:value={attackDraft.speed} required /></label>
-									<label class="customizer-field"><span>{t.range}</span><input type="number" min="1" max="5" bind:value={attackDraft.range} required /></label>
-									<label class="customizer-field"><span>{t.effect}</span><select bind:value={attackDraft.effect}>{#each elementalEffects as effect}<option value={effect}>{effectLabel(effect)}</option>{/each}</select></label>
-									<label class="customizer-field"><span>{t.animation}</span><select bind:value={attackDraft.animation}>{#each attackAnimations as animation}<option value={animation}>{animationLabel(animation)}</option>{/each}</select></label>
-									<label class="customizer-field"><span>{t.sound}</span><select bind:value={attackDraft.sound}>{#each attackSounds as sound}<option value={sound}>{soundLabel(sound)}</option>{/each}</select></label>
-								</div>
-								<div class="editor-actions">
-									<button type="submit" class="primary">{t.save}</button>
-									<button type="button" class="secondary" on:click={startNewAttack}>{t.cancel}</button>
-								</div>
-							</form>
-						</section>
-
-						<section class="customizer-section">
-							<h3>{t.comboEditor}</h3>
-							<div class="customizer-list">
-								{#each selectedCombos as combo (combo.id)}
-									<div class="customizer-list-item">
-										<div>
-											<strong>{combo.name}</strong>
-											<small>{t[combo.level]} · {comboAttackNames(combo)}</small>
-										</div>
-										<div class="item-actions">
-											<button type="button" class="secondary compact-button" on:click={() => editCombo(combo)}>{t.edit}</button>
-											<button type="button" class="secondary compact-button danger-button" on:click={() => deleteCombo(combo.id)}>{t.delete}</button>
-										</div>
-									</div>
-								{:else}
-									<p>{t.noCombos}</p>
-								{/each}
-							</div>
-							<button type="button" class="secondary editor-new-button" on:click={startNewCombo}>{t.newCombo}</button>
-							<form class="customizer-form" on:submit|preventDefault={saveCombo}>
-								<label class="customizer-field"><span>{t.comboName}</span><input bind:value={comboDraft.name} maxlength="32" required /></label>
-								<label class="customizer-field">
-									<span>{t.comboLevel}</span>
-									<select bind:value={comboDraft.level}><option value="basic">{t.basic}</option><option value="advanced">{t.advanced}</option></select>
-								</label>
-								<div class="customizer-fields">
-									<label class="customizer-field"><span>{t.sequence} 1</span><select bind:value={comboDraft.attackOne}>{#each selectedAttacks as move}<option value={move.id}>{move.name}</option>{/each}</select></label>
-									<label class="customizer-field"><span>{t.sequence} 2</span><select bind:value={comboDraft.attackTwo}>{#each selectedAttacks as move}<option value={move.id}>{move.name}</option>{/each}</select></label>
-									{#if comboDraft.level === 'advanced'}
-										<label class="customizer-field"><span>{t.sequence} 3</span><select bind:value={comboDraft.attackThree}>{#each selectedAttacks as move}<option value={move.id}>{move.name}</option>{/each}</select></label>
-									{/if}
-								</div>
-								<div class="editor-actions">
-									<button type="submit" class="primary" disabled={selectedAttacks.length === 0}>{t.save}</button>
-									<button type="button" class="secondary" on:click={startNewCombo}>{t.cancel}</button>
-								</div>
-							</form>
-						</section>
-					</div>
-				</div>
-			</details>
+			{#if feedbackMessage}
+				<div class="game-feedback" role="status" aria-live="polite">{feedbackMessage}</div>
+			{/if}
 			<div class="fighters">
 				<div
 					class="fighter player-fighter"
@@ -1172,7 +1327,7 @@
 					<div class="combatant-status">
 						<h2>{playerProfile.name}</h2>
 						<div class="bar"><span style={`width:${playerHealthPercent}%`}></span></div>
-						<p>{playerHp}/{playerProfile.maxHp} HP</p>
+						<p>{playerHp}/{playerMaxHp} HP</p>
 						<div class="special-energy">
 							<span>{t.specialEnergy}: {specialEnergy}/3</span>
 							<div class="energy-pips" role="img" aria-label={`${specialEnergy}/3 ${t.specialEnergy}`}>
@@ -1186,12 +1341,16 @@
 					</div>
 				</div>
 				<div class="versus">VS</div>
-				<div class="fighter enemy-fighter" class:enemy-attacking={enemyAttackFx}>
+				<div
+					class="fighter enemy-fighter"
+					class:enemy-attacking={enemyAttackFx}
+					style={`--enemy-action-duration:${Math.max(280, 380 - (difficultyLevel - 1) * 20)}ms;--enemy-movement-duration:${Math.max(400, 540 - (difficultyLevel - 1) * 25)}ms`}
+				>
 					<div
 						class={`character-stage enemy-avatar phase-${selectedPhase} visual-${enemyVisual}`}
 						class:hit={enemyHitFx}
 						class:defeated={enemyDefeatedFx}
-						class:boss-enemy={enemyIndex === 4}
+						class:boss-enemy={enemyIndex === phases[selectedPhase - 1].enemies.pt.length - 1}
 						class:boss-defeated={bossDefeatedFx}
 					>
 						<svg class="character-art" viewBox="0 0 180 220" aria-hidden="true" focusable="false">
@@ -1302,7 +1461,7 @@
 						<div class="damage-number" class:critical={lastAttackCritical}>-{lastDamageDealt}</div>
 					{/if}
 					<div class="combatant-status">
-						<p class="enemy-rank">{enemyIndex === 4 ? (selectedPhase === 4 ? t.boss : t.miniBoss) : t.enemy}</p>
+						<p class="enemy-rank">{enemyIndex === phases[selectedPhase - 1].enemies.pt.length - 1 ? (selectedPhase === 4 ? t.boss : t.miniBoss) : t.enemy}</p>
 						<h2>{phases[selectedPhase - 1].enemies[language][enemyIndex]}</h2>
 						<div class="bar enemy-bar"><span style={`width:${Math.max(0, enemyHp / enemyMaxHp(selectedPhase) * 100)}%`}></span></div>
 						<p>{Math.max(0, enemyHp)} HP</p>
@@ -1320,7 +1479,7 @@
 				{#each selectedAttacks as move (move.id)}
 					<button
 						class={`secondary attack-button attack-kind-${move.kind} attack-element-${move.effect}`}
-						disabled={!canUseAttack(move) || actionAnimating || phaseIntro || phaseTransition || enemyDefeatedFx || playerDefeatedFx || finisherActive}
+						disabled={!canUseAttack(move) || actionAnimating || phaseIntro || enemyDefeatedFx || playerDefeatedFx || finisherActive}
 						on:click={() => attack(move)}
 						title={`${move.damage} ${t.damage} · ${t.speed} ${move.speed} · ${t.range} ${move.range} · ${effectLabel(move.effect)}`}
 					>
@@ -1328,8 +1487,11 @@
 						<small>{move.damage} · {effectLabel(move.effect)}{move.kind === 'special' ? ` · ${specialUsesRemaining}` : move.kind === 'exclusive' ? ` · ${exclusiveUsesRemaining}` : ''}</small>
 					</button>
 				{/each}
-				{#if selectedAttacks.length === 0}<span class="no-attacks-message">{t.noAttacks}</span>{/if}
-				<button class="secondary attack-button heal-attack" disabled={actionAnimating || phaseIntro || phaseTransition || enemyDefeatedFx || playerDefeatedFx || finisherActive} on:click={heal}>{t.heal}</button>
+				<button
+					class="secondary attack-button heal-attack"
+					disabled={healingItems === 0 || playerHp >= playerMaxHp || actionAnimating || phaseIntro || enemyDefeatedFx || playerDefeatedFx || finisherActive}
+					on:click={heal}
+				>{t.heal} ({healingItems})</button>
 			</div>
 
 			{#if finisherActive}
@@ -1347,20 +1509,12 @@
 				</div>
 			{/if}
 			{#if phaseIntro}
-				<div class="phase-overlay"><div class="phase-icon">{selectedPhase}</div><h2>{t.phase} {selectedPhase}</h2><p>{phases[selectedPhase - 1].name[language]}</p></div>
-			{/if}
-			{#if phaseTransition}
-				<div class="phase-overlay mini-boss-clear">
-					<div class="phase-icon">{selectedPhase + 1}</div>
-					<h2>{t.phaseCompleted}</h2>
-					<p>{t.advancing} {selectedPhase + 1}</p>
-					<p class="boss-clear-label">{t.miniBossDefeated}</p>
-					<div class="reward-notice">
-						<span>{t.reward}</span>
-						<strong>{phaseRewards[completedPhase - 1].name[language]}</strong>
-						<p>{phaseRewards[completedPhase - 1].description[language]}</p>
-					</div>
-					<button class="primary continue-phase" on:click={continueToNextPhase}>{t.continuePhase}</button>
+				<div class="phase-overlay phase-intro" role="status" aria-live="polite">
+					<p class="phase-intro-kicker">{t.journeyBegins}</p>
+					<div class="phase-icon">{selectedPhase}</div>
+					<h2>{t.phase} {selectedPhase}</h2>
+					<p class="phase-intro-name">{phases[selectedPhase - 1].name[language]}</p>
+					<span class="phase-intro-caption">{t.phasePresentation}</span>
 				</div>
 			{/if}
 			{#if playerDefeatedFx}
@@ -1370,12 +1524,226 @@
 				</div>
 			{/if}
 		</section>
+	{:else if screen === 'store'}
+		<section class="journey-shop" aria-labelledby="shop-title">
+			<header class="shop-header">
+				<div>
+					<p class="eyebrow">{t.shopPhase(selectedPhase, phases[selectedPhase - 1].name[language])}</p>
+					<h1 id="shop-title">{t.shopTitle}</h1>
+					<p>{t.shopSubtitle}</p>
+				</div>
+				<div class="shop-balance" class:shop-score-anim={shopScoreAnimating} aria-live="polite">
+					<span>{t.shopBalance}</span>
+					<strong>{score}</strong>
+					<small>{t.score}</small>
+				</div>
+			</header>
+			{#if shopNotice}
+				<p class="shop-notice" role="status" aria-live="polite">{shopNotice}</p>
+			{/if}
+			<div class="shop-categories">
+				{#each shopCategories as category}
+					<section class="shop-category">
+						<h2>{t.shopCategories[category]}</h2>
+						<div class="shop-grid">
+							{#each shopItems.filter((item) => item.category === category) as item (item.id)}
+								{@const itemPrice = shopItemPrice(item, shopPurchasedLevels)}
+								{@const availability = shopItemAvailability(item, score, shopPurchasedLevels, healingItems, MAX_HEALING_ITEMS, t)}
+								<article class="shop-card" class:purchased={lastPurchasedItem === item.id}>
+									<div class="shop-item-heading">
+										<span class="shop-item-icon" aria-hidden="true">{item.icon}</span>
+										<div>
+											<h3>{item.name[language]}</h3>
+											<p>{item.description[language]}</p>
+										</div>
+									</div>
+									<div class="shop-item-details">
+										<span>{shopItemStatus(item, shopPurchasedLevels, healingItems, MAX_HEALING_ITEMS, t)}</span>
+										<strong>{itemPrice} {t.score}</strong>
+									</div>
+									{#if item.maxLevel !== null}
+										<div
+											class="shop-item-progress"
+											role="progressbar"
+											aria-label={shopItemStatus(item, shopPurchasedLevels, healingItems, MAX_HEALING_ITEMS, t)}
+											aria-valuemin="0"
+											aria-valuemax={item.maxLevel}
+											aria-valuenow={shopPurchasedLevels[item.id]}
+										>
+											<span style={`width:${shopPurchasedLevels[item.id] / item.maxLevel * 100}%`}></span>
+										</div>
+									{/if}
+									{#if availability}
+										<p class="shop-item-unavailable" role="status">{availability}</p>
+									{/if}
+									<button class="primary shop-buy" disabled={!canBuyShopItem(item, score, purchaseLock, shopPurchasedLevels, healingItems)} on:click={() => buyShopItem(item)}>
+										{t.buy} · {itemPrice}
+									</button>
+								</article>
+							{/each}
+						</div>
+					</section>
+				{/each}
+			</div>
+			<footer class="shop-footer">
+				<p>{t.currentScore}: <strong>{score}</strong></p>
+				<button class="primary continue-journey" disabled={purchaseLock} on:click={continueFromShop}>{t.continueJourney}</button>
+			</footer>
+		</section>
+	{:else if screen === 'relics'}
+		<section class="relic-event" class:altar-awakening={relicActivationStarted} aria-labelledby="relic-event-title">
+			<header class="event-heading">
+				<p class="eyebrow">{t.phase} 4</p>
+				<h1 id="relic-event-title">{t.relicsTitle}</h1>
+				<p>{t.relicsIntro}</p>
+			</header>
+			<div class="altar-stage">
+				<svg class="altar-illustration" viewBox="0 0 760 340" role="img" aria-label={t.relicsTitle}>
+					<defs>
+						<linearGradient id="altar-stone" x1="0" x2="1" y1="0" y2="1">
+							<stop stop-color="#65536d" />
+							<stop offset="1" stop-color="#211e34" />
+						</linearGradient>
+						<radialGradient id="altar-glow">
+							<stop stop-color="#83e8ff" stop-opacity=".85" />
+							<stop offset="1" stop-color="#83e8ff" stop-opacity="0" />
+						</radialGradient>
+					</defs>
+					<ellipse cx="380" cy="292" rx="300" ry="33" fill="#070a18" opacity=".7" />
+					<ellipse class="altar-light-pool" cx="380" cy="270" rx="170" ry="60" fill="url(#altar-glow)" />
+					<path d="M225 235 270 198h220l45 37-30 30H255Z" fill="url(#altar-stone)" stroke="#bca7ca" stroke-opacity=".5" stroke-width="4" />
+					<path d="m270 198 30-45h160l30 45Z" fill="#7e6a87" stroke="#dac6df" stroke-opacity=".45" stroke-width="4" />
+					<path d="M300 153 323 91h114l23 62Z" fill="url(#altar-stone)" stroke="#c7b1d0" stroke-opacity=".5" stroke-width="4" />
+					<path d="m325 91 19-38h72l19 38Z" fill="#82708a" stroke="#dac6df" stroke-opacity=".45" stroke-width="4" />
+					<path d="M380 65v143m-36-80 36 23 36-23" fill="none" stroke="#b8efff" stroke-opacity=".55" stroke-width="5" />
+					<circle cx="380" cy="131" r="52" fill="url(#altar-glow)" opacity=".3" />
+				</svg>
+				<div class="altar-sockets">
+					{#each phaseRewards as relic, index}
+						{@const placedRelic = altarSlots[index]}
+						<button
+							class="relic-socket"
+							class:filled={placedRelic !== null}
+							class:charged={relicActivationStarted}
+							style={`--socket-index:${index};`}
+							aria-label={`${t.relicSlotLabels[index]}: ${placedRelic !== null ? relic.name[language] : t.socketEmpty}`}
+							disabled={relicActivationStarted || placedRelic !== null || selectedAltarRelic === null}
+							on:click={() => placeAltarRelic(index)}
+						>
+							<span>{placedRelic !== null ? relicIcons[placedRelic] : '◇'}</span>
+							<strong>{t.relicSlotLabels[index]}</strong>
+							<small>{placedRelic !== null ? relic.name[language] : t.socketEmpty}</small>
+						</button>
+					{/each}
+				</div>
+				{#if relicActivationStarted}
+					<div class="altar-energy" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+				{/if}
+			</div>
+			<div class="event-relic-inventory">
+				{#each phaseRewards as relic, index}
+					<button
+						class="event-relic-card"
+						class:selected={selectedAltarRelic === index}
+						class:slotted={altarSlots.includes(index)}
+						disabled={!collectedRelics.has(index) || altarSlots.includes(index) || relicActivationStarted}
+						on:click={() => selectAltarRelic(index)}
+					>
+						<span aria-hidden="true">{relicIcons[index]}</span>
+						<strong>{relic.name[language]}</strong>
+						<small>{altarSlots.includes(index) ? t.relicPlaced : t.relicsInstruction}</small>
+					</button>
+				{/each}
+			</div>
+			<p class="event-feedback" role="status" aria-live="polite">
+				{altarMessage || (relicActivationStarted ? t.relicActivation : t.relicsInstruction)}
+			</p>
+			<button class="primary continue-journey" disabled={!relicActivationComplete} on:click={continueFromRelicEvent}>{t.relicsContinue}</button>
+		</section>
+	{:else if screen === 'boat'}
+		<section class="boat-stage" class:boat-awakening={boatActivation} aria-labelledby="boat-title">
+			<header class="event-heading">
+				<p class="eyebrow">{t.phase} 5</p>
+				<h1 id="boat-title">{t.boatTitle}</h1>
+				<p>{t.boatIntro}</p>
+			</header>
+			<div class="cabin-illustration" aria-hidden="true">
+				<svg viewBox="0 0 820 290">
+					<defs>
+						<linearGradient id="cabin-wood" x1="0" x2="0" y1="0" y2="1">
+							<stop stop-color="#73543d" />
+							<stop offset="1" stop-color="#261d24" />
+						</linearGradient>
+						<radialGradient id="cabin-window">
+							<stop stop-color="#86ddf7" stop-opacity=".75" />
+							<stop offset="1" stop-color="#273b5d" stop-opacity=".12" />
+						</radialGradient>
+					</defs>
+					<path d="M0 55 410 0 820 55v235H0Z" fill="#151725" />
+					<path d="M20 75 410 24 800 75v215H20Z" fill="url(#cabin-wood)" stroke="#bd9364" stroke-opacity=".42" stroke-width="8" />
+					<path d="M70 87v197m110-212v212m460-212v212m110-197v197M20 151h780M20 222h780" fill="none" stroke="#bd9364" stroke-opacity=".24" stroke-width="5" />
+					<path d="M320 58h180l-17 112H337Z" fill="#242b45" stroke="#bc9463" stroke-width="10" />
+					<path d="M338 72h144l-10 82H348Z" fill="url(#cabin-window)" />
+					<path d="M410 72v82m-72-40h144" stroke="#c59c6b" stroke-width="7" />
+					<path d="M289 190h242v87H289z" fill="#44352e" stroke="#bd9364" stroke-width="6" />
+					<path d="M305 205h210v58H305z" fill="#241f27" />
+					<path d="M350 216h120v38H350z" fill="#101620" stroke="#c59c6b" stroke-width="3" />
+				</svg>
+			</div>
+			<div class="boat-puzzle">
+				<div class="boat-compartments">
+					{#each t.boatSlotLabels as slotLabel, index}
+						{@const installedRelic = boatSlots[index]}
+						<button
+							class="boat-compartment"
+							class:filled={installedRelic !== null}
+							class:charged={boatActivation}
+							disabled={boatActivation || boatPuzzleCompleted || installedRelic !== null || selectedBoatRelic === null}
+							on:click={() => placeBoatRelic(index)}
+						>
+							<span>{installedRelic !== null ? relicIcons[installedRelic] : '＋'}</span>
+							<strong>{slotLabel}</strong>
+							<small>{installedRelic !== null ? phaseRewards[installedRelic].name[language] : t.socketEmpty}</small>
+						</button>
+					{/each}
+				</div>
+				<div class="event-relic-inventory boat-relic-inventory">
+					{#each phaseRewards as relic, index}
+						<button
+							class="event-relic-card"
+							class:selected={selectedBoatRelic === index}
+							class:slotted={boatSlots.includes(index)}
+							disabled={!collectedRelics.has(index) || boatSlots.includes(index) || boatActivation || boatPuzzleCompleted}
+							on:click={() => selectBoatRelic(index)}
+						>
+							<span aria-hidden="true">{relicIcons[index]}</span>
+							<strong>{relic.name[language]}</strong>
+							<small>{boatSlots.includes(index) ? t.relicPlaced : t.boatInstruction}</small>
+						</button>
+					{/each}
+				</div>
+			</div>
+			<p class="event-feedback" role="status" aria-live="polite">
+				{boatMessage || (boatActivation ? t.boatActivation : t.boatInstruction)}
+			</p>
+			{#if boatActivation}
+				<div class="escape-animation" role="status" aria-live="assertive">
+					<svg viewBox="0 0 240 120" aria-hidden="true">
+						<path d="M26 78h185l-26 28H55Z" fill="#9e6843" stroke="#f0c98e" stroke-width="5" />
+						<path d="M117 22v55H73Zm9 7 50 46h-50Z" fill="#e8dcc0" stroke="#f0c98e" stroke-width="4" />
+						<path d="M15 112q22-11 44 0t44 0 44 0 44 0 44 0" fill="none" stroke="#83d8ed" stroke-width="5" />
+					</svg>
+					<strong>{t.boatActivation}</strong>
+					<p>{t.escapeInProgress}</p>
+				</div>
+			{/if}
+		</section>
 	{:else}
 		<section class="result-box" class:boss-victory={resultType === 'victory'} class:player-defeat={resultType === 'loss'}>
 			{#if resultType === 'victory'}
 				<div class="result-burst" aria-hidden="true"></div>
 				<p class="boss-clear-label">{t.bossDefeated}</p>
-				<h1>{t.victory}</h1>
+				<h1>{t.escapeTitle}</h1>
 				<p>{t.victoryText}</p>
 				<div class="reward-notice">
 					<span>{t.reward}</span>
@@ -1387,6 +1755,7 @@
 				<h1>{t.loss}</h1>
 				<p>{t.lossText}</p>
 			{/if}
+			<p class="result-score">{t.currentScore}: <strong>{score}</strong></p>
 			<div class="result-actions">
 				<button class="primary" on:click={returnToMap}>{t.backMap}</button>
 				<a class="secondary" href="/">{t.backHome}</a>
