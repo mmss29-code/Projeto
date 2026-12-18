@@ -9,6 +9,7 @@ import type {
 	ShopItem
 } from '$lib/game';
 
+// Perfis base dos personagens: atributos usados por combate, vida máxima e finalizadores.
 export const characterDefaults: Record<CharacterId, HeroProfile> = {
 	brasa: {
 		name: 'Você',
@@ -53,6 +54,7 @@ function createCharacterAttacks(
 	names: [string, string, string, string, string],
 	element: Exclude<ElementalEffect, 'physical'>
 ): CombatAttack[] {
+	// Cada personagem recebe o mesmo conjunto estrutural, variando nomes e elemento exclusivo.
 	return [
 		{
 			id: `${id}-quick`,
@@ -131,6 +133,7 @@ export const defaultAttackLibrary: Record<CharacterId, CombatAttack[]> = {
 };
 
 function createDefaultEnemyProfiles(): Record<string, CombatStats> {
+	// Gera progressivamente atributos dos encontros de cada fase.
 	const profiles: Record<string, CombatStats> = {};
 	for (let phase = 1; phase <= 4; phase += 1) {
 		profiles[`${phase}-0`] = {
@@ -145,6 +148,7 @@ function createDefaultEnemyProfiles(): Record<string, CombatStats> {
 }
 
 function createDefaultCombos(id: CharacterId, attacks: CombatAttack[]): ComboDefinition[] {
+	// Combinações básicas e avançadas são formadas pelos primeiros ataques da biblioteca.
 	return [
 		{
 			id: `${id}-combo-basic`,
@@ -169,6 +173,7 @@ export const defaultComboLibrary: Record<CharacterId, ComboDefinition[]> = {
 
 export const defaultEnemyProfiles = createDefaultEnemyProfiles();
 
+// Limites e chances globais: controlam inventário, dificuldade e drops de cura.
 export const MAX_HEALING_ITEMS = 8;
 export const MAX_DIFFICULTY_LEVEL = 6;
 export const HEAL_DROP_BASE_CHANCE = 0.18;
@@ -178,6 +183,7 @@ export const HEAL_DROP_BOSS_BONUS = 0.24;
 export const shopCategories: ShopCategory[] = ['healing', 'damage', 'health', 'defense'];
 export const relicIcons = ['◉', '♣', '◇', '♥'];
 
+// Catálogo da loja: cada item define preço, nível máximo e efeito aplicado na compra.
 export const shopItems: ShopItem[] = [
 	{
 		id: 'healing',

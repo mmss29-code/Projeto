@@ -1,6 +1,7 @@
 import type { ElementalEffect, PhaseRequirement } from '$lib/game';
 import { phaseRewards, phases } from './page.data';
 
+// Verifica desbloqueios: fases 1–4 dependem do maior nível alcançado; fase 5 exige chefe e relíquias.
 export function isPhaseUnlocked(
 	phase: number,
 	highestUnlocked: number,
@@ -19,6 +20,7 @@ export function isPhaseCompleted(
 	return phase === 5 ? boatCompleted : completedPhases.has(phase);
 }
 
+// Resolve o nome exibido da fase conforme idioma e trata a fase final como título do barco.
 export function getPhaseName(
 	phase: number,
 	currentLanguage: 'pt' | 'en',
@@ -36,6 +38,7 @@ export function getPhaseRequirements(
 		phaseFiveRelicsRequirement: string;
 	}
 ): PhaseRequirement[] {
+	// Monta os requisitos apresentados no mapa: fase anterior para 2–4 e fase/reliquias para 5.
 	if (phase === 1) return [];
 	if (phase <= 4) {
 		return [
@@ -76,6 +79,7 @@ export function getDifficultyLevel(
 	completedPhaseCount: number,
 	maxDifficultyLevel: number
 ) {
+	// O progresso acumulado aumenta o nível a cada cinco pontos de avanço.
 	const progress = defeatedEnemyCount + completedPhaseCount + Math.max(0, phase - 1);
 	return Math.min(maxDifficultyLevel, 1 + Math.floor(progress / 5));
 }
@@ -86,6 +90,7 @@ export function getPlayerMaxHp(
 	difficultyLevel: number,
 	maxHealthBonus: number
 ) {
+	// Vida máxima cresce por fase, por marcos de dificuldade e por melhorias compradas.
 	const phaseIncrease = 1 + (phase - 1) * 0.12;
 	return (
 		Math.round(baseMaxHp * phaseIncrease) +
@@ -95,6 +100,7 @@ export function getPlayerMaxHp(
 }
 
 export function enemyMaxHp(phase: number, difficultyLevel: number) {
+	// Seleciona a base por fase e aplica o crescimento percentual da dificuldade.
 	const miniBossBase = [95, 125, 160][phase - 1] ?? 210;
 	const bossBase = 230;
 	const baseHealth = phase === 4 ? bossBase : miniBossBase;

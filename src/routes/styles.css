@@ -1,3 +1,4 @@
+/* Página inicial: composição da imagem de fundo e centralização dos elementos principais. */
 .home {
 	min-height: 100vh;
 	display: grid;
@@ -11,6 +12,7 @@
 }
 
 .home-content {
+	/* Posiciona o bloco de ações na parte inferior da tela. */
 	position: absolute;
 	z-index: 2;
 	left: 50%;
@@ -42,7 +44,10 @@
 	font-weight: 700;
 	background: transparent;
 	box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
-	transition: box-shadow 0.25s, transform 0.25s, background 0.25s;
+	transition:
+		box-shadow 0.25s,
+		transform 0.25s,
+		background 0.25s;
 }
 
 .game-button:first-child {

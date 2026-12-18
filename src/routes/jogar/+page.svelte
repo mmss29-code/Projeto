@@ -1,4 +1,5 @@
 <script lang="ts">
+	// Importações: Importa funções, tipos e dados necessários para o funcionamento do jogo, incluindo utilitários de jogo, perfis de personagens, ataques, combos, inimigos e traduções.
 	import { onMount } from 'svelte';
 	import {
 		characterIds,
@@ -50,6 +51,7 @@
 		enemyMaxHp as enemyMaxHpUtil
 	} from './page.utils';
 
+	// Estado do jogo: Variáveis que representam o estado atual do jogo, incluindo tela ativa, fase selecionada, saúde do jogador e inimigo, idioma, mensagens de batalha e progresso do jogador.
 	let screen: 'story' | 'map' | 'battle' | 'store' | 'relics' | 'boat' | 'result' = 'story';
 	let selectedPhase = 1;
 	let unlockedPhase = 1;
@@ -139,6 +141,7 @@
 		if (savedLanguage === 'pt' || savedLanguage === 'en') language = savedLanguage;
 	});
 
+	// Altera o idioma do jogo, atualizando o estado e salvando a preferência no armazenamento local.
 	function setLanguage(nextLanguage: 'pt' | 'en') {
 		if (nextLanguage === language) return;
 		language = nextLanguage;
@@ -153,6 +156,8 @@
 		shopNoticeTimer = null;
 	}
 
+	// Derivados reativos: Svelte recalcula estes valores sempre que suas dependências mudarem.
+	// Eles mantêm textos localizados e estados derivados da batalha sincronizados com a interface.
 	$: t = translations[language];
 	$: storyHtml = renderStoryTemplate(storyTemplate, t);
 	$: activeCombatPhase = phases[Math.min(selectedPhase, phases.length) - 1];
@@ -209,6 +214,7 @@
 		{ left: '87%', top: '48%' }
 	];
 
+	// Verifica se uma fase específica está desbloqueada, considerando fases desbloqueadas, fases concluídas e relíquias coletadas.
 	function isPhaseUnlocked(
 		phase: number,
 		highestUnlocked = unlockedPhase,
@@ -218,6 +224,7 @@
 		return isPhaseUnlockedUtil(phase, highestUnlocked, completedPhases, relics);
 	}
 
+	// Verifica se uma fase específica foi concluída, considerando fases concluídas e o estado do quebra-cabeça do barco.
 	function isPhaseCompleted(
 		phase: number,
 		completedPhases = rewardedPhases,
@@ -226,10 +233,12 @@
 		return isPhaseCompletedUtil(phase, completedPhases, boatCompleted);
 	}
 
+	// Retorna o nome da fase traduzido para o idioma atual.
 	function getPhaseName(phase: number, currentLanguage = language, translationsForLanguage = t) {
 		return getPhaseNameUtil(phase, currentLanguage, translationsForLanguage);
 	}
 
+	// Retorna os requisitos de desbloqueio para uma fase específica, considerando fases concluídas, relíquias coletadas e idioma atual.
 	function getPhaseRequirements(
 		phase: number,
 		completedPhases = rewardedPhases,
@@ -241,10 +250,14 @@
 		return getPhaseRequirementsUtil(phase, completedPhases, relics, translationsForLanguage);
 	}
 
+	// Retorna uma string de rótulo para um efeito elemental, traduzida para o idioma atual.
 	function effectLabel(effect: ElementalEffect) {
 		return effectLabelUtil(effect, t);
 	}
 
+	// Converte os ataques usados em sequência em uma combo conhecida.
+	// Combos incompletos continuam acumulando até o limite de três passos;
+	// uma combinação válida aplica seu multiplicador e reinicia o tempo de espera.
 	function registerComboStep(attackId: string): { multiplier: number; name: string } {
 		const nextSequence = [...comboSequence, attackId].slice(-3);
 		const exactCombo = selectedCombos.find(
@@ -290,6 +303,7 @@
 		return { multiplier: 1, name: '' };
 	}
 
+	// Calcula o nível de dificuldade atual com base na fase, no número de inimigos derrotados e no número de fases concluídas.
 	function getDifficultyLevel(phase: number) {
 		return getDifficultyLevelUtil(
 			phase,
@@ -299,6 +313,7 @@
 		);
 	}
 
+	// Calcula a saúde máxima do jogador com base na fase, no perfil do herói, no nível de dificuldade e em bônus de saúde.
 	function getPlayerMaxHp(phase: number) {
 		return getPlayerMaxHpUtil(
 			phase,
@@ -308,10 +323,12 @@
 		);
 	}
 
+	// Calcula a saúde máxima do inimigo com base na fase e no nível de dificuldade.
 	function enemyMaxHp(phase: number, index = enemyIndex) {
 		return enemyMaxHpUtil(phase, getDifficultyLevel(phase));
 	}
 
+	// Exibe uma mensagem temporária de feedback, desaparecendo após um curto período.
 	function showFeedback(messages: string[]) {
 		if (!messages.length) return;
 		feedbackMessage = messages.join('\n');
@@ -322,6 +339,7 @@
 		}, 3200);
 	}
 
+	// Exibe uma mensagem temporária de pontos ganhos, desaparecendo após um curto período.
 	function showPoints(points: number) {
 		if (points <= 0) return;
 		pointsGainMessage = t.pointsEarned(points);
@@ -332,6 +350,7 @@
 		}, 2400);
 	}
 
+	// Recompensa o jogador por derrotar um inimigo, concedendo pontos, itens de cura e mensagens de feedback.
 	function rewardDefeatedEnemy() {
 		const encounterKey = `${selectedPhase}-${enemyIndex}`;
 		if (rewardedEncounters.has(encounterKey)) return { points: 0, messages: [] as string[] };
@@ -363,6 +382,7 @@
 		return { points, messages };
 	}
 
+	// Configura o estado da batalha para uma fase específica, reiniciando a saúde do jogador e do inimigo, bem como outros estados relacionados à batalha.
 	function setupBattle(phase: number, resetHealth = true) {
 		selectedPhase = phase;
 		enemyIndex = 0;
@@ -395,6 +415,7 @@
 		playerDefeatedFx = false;
 	}
 
+	// Inicia a jornada em uma fase selecionada, configurando o estado da batalha ou do evento do barco.
 	function startJourney() {
 		if (
 			!isPhaseUnlocked(selectedPhase) ||
@@ -425,16 +446,20 @@
 		}, 420);
 	}
 
+	// Seleciona a fase atual, garantindo que seja válida e desbloqueada.
 	function selectPhase(phase: number) {
 		if (!journeyStarting && phase >= 1 && phase <= mapPointPositions.length) selectedPhase = phase;
 	}
 
+	// Verifica se o jogador tem recursos suficientes para usar um ataque específico, considerando energia especial e usos restantes.
 	function canUseAttack(attack: CombatAttack) {
 		if (attack.kind === 'special') return specialEnergy >= 3 && specialUsesRemaining > 0;
 		if (attack.kind === 'exclusive') return exclusiveUsesRemaining > 0;
 		return true;
 	}
 
+	// Orquestra um ataque completo: valida recursos, calcula dano crítico/elemental,
+	// ativa animações temporárias e decide se o inimigo, o chefe ou a fase progride.
 	function attack(attackToUse: CombatAttack) {
 		if (phaseIntro || actionAnimating || enemyDefeatedFx || playerDefeatedFx || finisherActive)
 			return;
@@ -512,6 +537,8 @@
 		enemyAttack(false, attackToUse.id.endsWith('-defend'));
 	}
 
+	// Resolve o turno do inimigo após um ataque do jogador (ou cura).
+	// O dano considera defesa, resistência, critério de crítico e defesa ativa.
 	function enemyAttack(preserveMessage = false, defending = false) {
 		lastEnemyAttackIndex = enemyIndex;
 		enemyAttackFx = true;
@@ -554,6 +581,7 @@
 		}
 	}
 
+	//Cura o jogador, consumindo um item de cura e ativando animações temporárias.
 	function heal() {
 		if (
 			phaseIntro ||
@@ -580,6 +608,7 @@
 		enemyAttack(true);
 	}
 
+	//finaliza a fase atual, recompensando o jogador com pontos e desbloqueando a próxima fase.
 	function completePhase(messages: string[], defeatedEnemyPoints = 0) {
 		const previousLevel = getDifficultyLevel(selectedPhase);
 		completedPhase = selectedPhase;
@@ -614,16 +643,19 @@
 		}, 3000);
 	}
 
+	// Avança da tela de evento de relíquia para a loja, se o jogador tiver completado a ativação do altar.
 	function continueFromRelicEvent() {
 		if (screen !== 'relics' || !relicActivationComplete) return;
 		screen = 'store';
 		shopNotice = '';
 	}
 
+	// Calcula o preço de um item da loja com base em seu nível de compra atual.
 	function shopItemPrice(item: ShopItem, purchasedLevels = shopPurchasedLevels) {
 		return item.basePrice;
 	}
 
+	// Verifica se o jogador pode comprar um item da loja, considerando pontuação, limite de inventário e nível máximo.
 	function canBuyShopItem(
 		item: ShopItem,
 		currentScore = score,
@@ -641,6 +673,7 @@
 		);
 	}
 
+	// Retorna uma string de status para exibir na interface da loja, indicando quantos itens foram comprados ou se o inventário está cheio.
 	function shopItemStatus(
 		item: ShopItem,
 		purchasedLevels = shopPurchasedLevels,
@@ -658,6 +691,7 @@
 		return translationsForLanguage.shopUpgradeCount(purchasedLevels[item.id], item.maxLevel ?? 0);
 	}
 
+	// Retorna uma string de disponibilidade para exibir na interface da loja, indicando se o jogador pode comprar o item ou se há restrições.
 	function shopItemAvailability(
 		item: ShopItem,
 		currentScore = score,
@@ -675,6 +709,7 @@
 		return '';
 	}
 
+	// Executa a compra de um item da loja, atualizando pontuação, inventário e atributos do jogador, e exibindo mensagens de sucesso ou erro.
 	function buyShopItem(item: ShopItem) {
 		if (screen !== 'store' || !canBuyShopItem(item)) return;
 		const price = shopItemPrice(item);
@@ -718,6 +753,7 @@
 		}, 420);
 	}
 
+	// Avança da tela de loja para a próxima fase, se o jogador tiver completado a ativação do altar.
 	function continueFromShop() {
 		if (screen !== 'store' || purchaseLock) return;
 		shopNotice = '';
@@ -740,6 +776,7 @@
 		}, 1700);
 	}
 
+	// Funções auxiliares para o evento de relíquia e o quebra-cabeça do barco.
 	function selectAltarRelic(relicIndex: number) {
 		if (
 			relicActivationStarted ||
@@ -751,6 +788,7 @@
 		altarMessage = '';
 	}
 
+	// Coloca a relíquia selecionada no slot do altar, verificando se a posição está correta.
 	function placeAltarRelic(slotIndex: number) {
 		if (relicActivationStarted || selectedAltarRelic === null || altarSlots[slotIndex] !== null)
 			return;
@@ -758,6 +796,8 @@
 			altarMessage = t.wrongRelicSocket;
 			return;
 		}
+		// Os espaços do altar representam posições fixas; só quando todos
+		// estiverem ocupados corretamente começa a sequência de ativação.
 		const nextSlots = [...altarSlots];
 		nextSlots[slotIndex] = selectedAltarRelic;
 		altarSlots = nextSlots;
@@ -775,6 +815,7 @@
 		}
 	}
 
+	// Funções auxiliares para o quebra-cabeça do barco.
 	function selectBoatRelic(relicIndex: number) {
 		if (
 			boatActivation ||
@@ -787,6 +828,7 @@
 		boatMessage = '';
 	}
 
+	// Coloca a relíquia selecionada no slot do barco, verificando se a posição está correta.
 	function placeBoatRelic(slotIndex: number) {
 		if (
 			boatActivation ||
@@ -800,6 +842,8 @@
 		boatSlots = nextSlots;
 		selectedBoatRelic = null;
 		boatMessage = '';
+		// Ao completar o quebra-cabeça, uma animação aguarda antes de
+		// concluir a viagem e enviar a tela de resultado para vitória.
 		if (nextSlots.every((relic) => relic !== null)) {
 			boatActivation = true;
 			boatMessage = t.boatActivation;
@@ -812,16 +856,19 @@
 		}
 	}
 
+	// Funções auxiliares para reiniciar a jornada ou retornar ao mapa.
 	function returnToMap() {
 		screen = 'map';
 		resultType = null;
 	}
 
+	// Reinicia toda a jornada, incluindo fases, pontuação, inventário e atributos do jogador.
 	function restartToMap() {
 		resetJourney();
 		screen = 'map';
 	}
 
+	// Reinicia toda a jornada, incluindo fases, pontuação, inventário e atributos do jogador.
 	function resetJourney() {
 		screen = 'story';
 		selectedPhase = 1;
@@ -873,6 +920,7 @@
 
 <svelte:head><title>{t.pageTitle}</title></svelte:head>
 
+// Estrutura principal da página do jogo, com classes condicionais para diferentes telas e fases.
 <main
 	class="game-page"
 	class:map-screen={screen === 'map'}
@@ -886,6 +934,7 @@
 		? `background-image:url('${language === 'en' ? '/images/fase5ingles.jpeg' : '/images/fase5.jpeg'}');background-position:center;background-size:cover;background-repeat:no-repeat`
 		: undefined}
 >
+	// Barra de alternância de idioma, permitindo que o jogador escolha entre português e inglês.
 	<div class="language-switcher" role="group" aria-label={t.language}>
 		<span>{t.language}</span>
 		<button
@@ -898,8 +947,10 @@
 			aria-pressed={language === 'en'}
 			on:click={() => setLanguage('en')}>{t.english}</button
 		>
+		// Botão de reinício da jornada, permitindo que o jogador volte ao início da história.
 	</div>
 	{#if screen === 'story'}
+		<!-- Tela inicial: apresenta contexto, missão e ações de entrada/retorno. -->
 		<section class="story-box">
 			{@html storyHtml}
 			<div class="story-actions">
@@ -908,6 +959,7 @@
 			</div>
 		</section>
 	{:else if screen === 'map'}
+		<!-- Mapa e painel de jornada: seleção de fases, requisitos e início da jornada. -->
 		<section class="map-layout" class:journey-exiting={journeyStarting}>
 			<div class="map-panel">
 				<div class="island-map" aria-label={t.mapTitle}>
@@ -926,6 +978,8 @@
 							{/each}
 						</table>
 					</div>
+					// Botões de pontos do mapa para cada fase, com classes condicionais para indicar status (selecionado,
+					bloqueado, desbloqueado, concluído).
 					{#each mapPointPositions as position, index}
 						{@const phase = index + 1}
 						{@const phaseUnlocked = isPhaseUnlocked(
@@ -934,6 +988,8 @@
 							rewardedPhases,
 							collectedRelics
 						)}
+						// Botão de ponto do mapa para cada fase, com classes condicionais para indicar status (selecionado,
+						bloqueado, desbloqueado, concluído).
 						<button
 							class="map-point"
 							class:selected={selectedPhase === phase}
@@ -964,6 +1020,7 @@
 						<p class="phase-unlock-notice" role="status" aria-live="polite">
 							{t.phaseUnlockedNotice(5, t.boatTitle)}
 						</p>
+						// Botão de continuar para a fase 5, permitindo que o jogador avance para o evento do barco.
 					{/if}
 					<p class="eyebrow">{t.selectedPhase}</p>
 					<div
@@ -990,6 +1047,8 @@
 						class:completed={isPhaseCompleted(selectedPhase, rewardedPhases, boatPuzzleCompleted)}
 						role="status"
 					>
+						// Indica se a fase selecionada está desbloqueada, bloqueada ou concluída, usando ícones
+						e texto apropriados.
 						<span aria-hidden="true">{selectedPhaseUnlocked ? '✓' : '🔒'}</span>
 						<strong>
 							{selectedPhase === 5 && boatPuzzleCompleted
@@ -1048,6 +1107,7 @@
 			</aside>
 		</section>
 	{:else if screen === 'battle'}
+		<!-- Combate: status dos personagens, inimigos, ações e efeitos temporários. -->
 		<section class="battle" class:finisher-active={finisherActive}>
 			<button
 				class="battle-back-map"
@@ -1552,6 +1612,7 @@
 			{/if}
 		</section>
 	{:else if screen === 'store'}
+		<!-- Loja: apresenta itens, custos, níveis e disponibilidade de compra. -->
 		<section class="journey-shop" aria-labelledby="shop-title">
 			<header class="shop-header">
 				<div>
@@ -1653,6 +1714,7 @@
 			</footer>
 		</section>
 	{:else if screen === 'relics'}
+		<!-- Evento de relíquias: seleção e encaixe correto nos sockets do altar. -->
 		<section
 			class="relic-event"
 			class:altar-awakening={relicActivationStarted}
@@ -1774,6 +1836,7 @@
 			>
 		</section>
 	{:else if screen === 'boat'}
+		<!-- Quebra-cabeça final do barco e sequência de ativação da embarcação. -->
 		<section class="boat-stage" class:boat-awakening={boatActivation} aria-labelledby="boat-title">
 			{#if phaseIntro}
 				<div class="phase-overlay phase-intro" role="status" aria-live="polite">
@@ -1844,6 +1907,7 @@
 			{/if}
 		</section>
 	{:else}
+		<!-- Tela final: informa vitória ou derrota e oferece reinício ou retorno. -->
 		<section
 			class="result-box"
 			class:boss-victory={resultType === 'victory'}

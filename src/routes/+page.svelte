@@ -1,4 +1,5 @@
 <script lang="ts">
+	// Estado da página inicial e persistência da preferência de idioma.
 	import { onMount } from 'svelte';
 	import './styles.css';
 
@@ -20,9 +21,22 @@
 </svelte:head>
 
 <main class="home">
-	<div class="language-switcher" role="group" aria-label={language === 'pt' ? 'Selecionar idioma' : 'Choose language'}>
-		<button class:active={language === 'pt'} aria-pressed={language === 'pt'} on:click={() => setLanguage('pt')}>Português</button>
-		<button class:active={language === 'en'} aria-pressed={language === 'en'} on:click={() => setLanguage('en')}>English</button>
+	<!-- Seletor de idioma e ações principais de navegação. -->
+	<div
+		class="language-switcher"
+		role="group"
+		aria-label={language === 'pt' ? 'Selecionar idioma' : 'Choose language'}
+	>
+		<button
+			class:active={language === 'pt'}
+			aria-pressed={language === 'pt'}
+			on:click={() => setLanguage('pt')}>Português</button
+		>
+		<button
+			class:active={language === 'en'}
+			aria-pressed={language === 'en'}
+			on:click={() => setLanguage('en')}>English</button
+		>
 	</div>
 	<section class="home-content">
 		<div class="home-actions">

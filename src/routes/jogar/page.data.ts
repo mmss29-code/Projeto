@@ -1,3 +1,4 @@
+// Dicionários de textos usados pela interface nas versões portuguesa e inglesa.
 export const translations = {
 	pt: {
 		pageTitle: 'Ilha Sombria - Jogo',
@@ -289,6 +290,7 @@ export const translations = {
 	}
 };
 
+// Estrutura visual e encontros de cada fase.
 export const phases = [
 	{
 		name: { pt: 'Praia dos Naufrágios', en: 'Shipwreck Beach' },
@@ -375,6 +377,7 @@ export const phaseRewards = [
 	}
 ];
 
+// Substitui os marcadores do modelo HTML e escapa valores antes de inserir o fragmento.
 export function renderStoryTemplate(
 	template: string,
 	story: {

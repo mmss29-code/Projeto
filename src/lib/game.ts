@@ -1,7 +1,16 @@
+// Tipos compartilhados: definem ataques, personagens, itens da loja e requisitos de fases.
 export type AttackKind = 'common' | 'special' | 'exclusive';
 export type ElementalEffect = 'physical' | 'fire' | 'electricity' | 'ice' | 'energy' | 'magic';
 export type AttackAnimation = 'slash' | 'thrust' | 'burst' | 'spin' | 'beam';
-export type AttackSound = 'slash' | 'impact' | 'fire' | 'electricity' | 'ice' | 'energy' | 'magic' | 'critical';
+export type AttackSound =
+	| 'slash'
+	| 'impact'
+	| 'fire'
+	| 'electricity'
+	| 'ice'
+	| 'energy'
+	| 'magic'
+	| 'critical';
 export type ComboLevel = 'basic' | 'advanced';
 export type CombatAttack = {
 	id: string;
@@ -15,7 +24,13 @@ export type CombatAttack = {
 	sound: AttackSound;
 };
 export type ComboDefinition = { id: string; name: string; level: ComboLevel; attackIds: string[] };
-export type CombatStats = { power: number; defense: number; resistance: number; critChance: number; critMultiplier: number };
+export type CombatStats = {
+	power: number;
+	defense: number;
+	resistance: number;
+	critChance: number;
+	critMultiplier: number;
+};
 export type HeroProfile = CombatStats & {
 	name: string;
 	maxHp: number;
@@ -50,6 +65,7 @@ export type PhaseRequirement = {
 export const characterIds = ['brasa', 'tempestade', 'glacial'] as const;
 export type CharacterId = (typeof characterIds)[number];
 
+// Quantidade de cura disponível por fase; fases fora da tabela usam o valor da última fase.
 const HEALING_AMOUNTS = [0, 40, 50, 75, 85] as const;
 
 export function healingAmountForPhase(phase: number): number {
@@ -57,10 +73,13 @@ export function healingAmountForPhase(phase: number): number {
 }
 
 export function phaseDamageMultiplier(completedPhases: number): number {
-	return 1 + completedPhases * .12;
+	return 1 + completedPhases * 0.12;
 }
 
-export function localizedAttackNames(language: 'pt' | 'en'): [string, string, string, string, string] {
+// Retorna os nomes dos ataques na linguagem ativa.
+export function localizedAttackNames(
+	language: 'pt' | 'en'
+): [string, string, string, string, string] {
 	return language === 'pt'
 		? ['Chutar', 'Golpe de socos', 'Defender', 'Cabeçada', 'Golpe especial']
 		: ['Kick', 'Punch combo', 'Defend', 'Headbutt', 'Special strike'];
