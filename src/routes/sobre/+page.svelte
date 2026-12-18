@@ -6,6 +6,7 @@
 		<div class="names">
 			{#each [
 				'Anna Letícia Gonçalves do Nascimento',
+				'Maria Pamela Bruno',
 				'Matheus Chaves da Silva',
 				'Miqueias Micael de Santana Santos',
 				'Wanderson Cavalcante dos Santos'

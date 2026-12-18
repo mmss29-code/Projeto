@@ -27,12 +27,12 @@
 		finisherSound: AttackSound;
 	};
 	type ShopCategory = 'healing' | 'damage' | 'health' | 'defense';
-	type ShopItemId = 'healing' | 'damage' | 'health' | 'defense';
+	type ShopItemId = 'healing' | 'damage' | 'health' | 'reinforcedArmor1' | 'reinforcedArmor2';
 	type ShopEffect =
 		| { type: 'healing'; amount: number }
 		| { type: 'damage'; amount: number }
 		| { type: 'maxHealth'; amount: number; restoreOnPurchase: boolean }
-		| { type: 'defense'; amount: number };
+		| { type: 'armor'; damage: number; maxHealth: number; defense: number };
 	type ShopItem = {
 		id: ShopItemId;
 		category: ShopCategory;
@@ -53,32 +53,33 @@
 	type CharacterId = (typeof characterIds)[number];
 	const characterDefaults: Record<CharacterId, HeroProfile> = {
 		brasa: {
-			name: 'Brasa', power: 1.08, maxHp: 110, defense: 2, resistance: 5, critChance: 15, critMultiplier: 1.5,
-			finisherName: 'Ruptura da Fênix', finisherEffect: 'fire', finisherSound: 'fire'
+				name: 'Você', power: 1.08, maxHp: 110, defense: 2, resistance: 5, critChance: 15, critMultiplier: 1.5,
+				finisherName: 'Você venceu a fase', finisherEffect: 'fire', finisherSound: 'fire'
 		},
 		tempestade: {
 			name: 'Tempestade', power: 1, maxHp: 105, defense: 3, resistance: 10, critChance: 18, critMultiplier: 1.55,
-			finisherName: 'Tempestade Celeste', finisherEffect: 'electricity', finisherSound: 'electricity'
+				finisherName: 'Você venceu a fase', finisherEffect: 'electricity', finisherSound: 'electricity'
 		},
 		glacial: {
 			name: 'Glacial', power: .98, maxHp: 115, defense: 4, resistance: 12, critChance: 12, critMultiplier: 1.7,
-			finisherName: 'Prisão Boreal', finisherEffect: 'ice', finisherSound: 'ice'
+				finisherName: 'Você venceu a fase', finisherEffect: 'ice', finisherSound: 'ice'
 		}
 	};
 
-	function createCharacterAttacks(id: CharacterId, names: [string, string, string, string], element: Exclude<ElementalEffect, 'physical'>): CombatAttack[] {
+	function createCharacterAttacks(id: CharacterId, names: [string, string, string, string, string], element: Exclude<ElementalEffect, 'physical'>): CombatAttack[] {
 		return [
-			{ id: `${id}-quick`, name: names[0], kind: 'common', damage: 14, speed: 5, range: 3, effect: 'physical', animation: 'slash', sound: 'slash' },
-			{ id: `${id}-heavy`, name: names[1], kind: 'common', damage: 23, speed: 3, range: 2, effect: 'physical', animation: 'thrust', sound: 'impact' },
-			{ id: `${id}-special`, name: names[2], kind: 'special', damage: 34, speed: 2, range: 4, effect: element, animation: 'burst', sound: element },
-			{ id: `${id}-exclusive`, name: names[3], kind: 'exclusive', damage: 28, speed: 4, range: 4, effect: element, animation: 'spin', sound: element }
+			{ id: `${id}-quick`, name: names[0], kind: 'common', damage: 25, speed: 5, range: 3, effect: 'physical', animation: 'slash', sound: 'slash' },
+			{ id: `${id}-heavy`, name: names[1], kind: 'common', damage: 50, speed: 3, range: 2, effect: 'physical', animation: 'thrust', sound: 'impact' },
+			{ id: `${id}-defend`, name: names[2], kind: 'common', damage: 6, speed: 5, range: 1, effect: 'physical', animation: 'spin', sound: 'impact' },
+			{ id: `${id}-headbutt`, name: names[3], kind: 'common', damage: 30, speed: 2, range: 2, effect: 'physical', animation: 'thrust', sound: 'impact' },
+			{ id: `${id}-exclusive`, name: names[4], kind: 'exclusive', damage: 75, speed: 4, range: 5, effect: element, animation: 'beam', sound: element }
 		];
 	}
 
 	const defaultAttackLibrary: Record<CharacterId, CombatAttack[]> = {
-		brasa: createCharacterAttacks('brasa', ['Corte Relâmpago', 'Quebra-Maré', 'Explosão Ígnea', 'Dança da Fênix'], 'fire'),
-		tempestade: createCharacterAttacks('tempestade', ['Corte do Trovão', 'Impacto Estático', 'Raio Celeste', 'Dança Elétrica'], 'electricity'),
-		glacial: createCharacterAttacks('glacial', ['Corte Glacial', 'Estilhaço Polar', 'Nevasca Arcana', 'Dança Boreal'], 'ice')
+		brasa: createCharacterAttacks('brasa', ['Chutar', 'Golpe de socos', 'Defender', 'Cabeçada', 'Golpe especial'], 'fire'),
+		tempestade: createCharacterAttacks('tempestade', ['Chutar', 'Golpe de socos', 'Defender', 'Cabeçada', 'Golpe especial'], 'electricity'),
+		glacial: createCharacterAttacks('glacial', ['Chutar', 'Golpe de socos', 'Defender', 'Cabeçada', 'Golpe especial'], 'ice')
 	};
 
 	function createDefaultCombos(id: CharacterId, attacks: CombatAttack[]): ComboDefinition[] {
@@ -97,16 +98,13 @@
 	function createDefaultEnemyProfiles(): Record<string, CombatStats> {
 		const profiles: Record<string, CombatStats> = {};
 		for (let phase = 1; phase <= 4; phase += 1) {
-			for (let index = 0; index < 6; index += 1) {
-				const bossIndex = phase === 1 ? 4 : 5;
-				profiles[`${phase}-${index}`] = {
-					power: 1 + (phase - 1) * .08,
-					defense: phase - 1 + (index === bossIndex ? 3 : 1),
-					resistance: Math.min(35, (phase - 1) * 3 + (index === bossIndex ? 6 : 0)),
-					critChance: 5 + phase * 2,
-					critMultiplier: 1.4
-				};
-			}
+			profiles[`${phase}-0`] = {
+				power: 1 + (phase - 1) * .18 + (phase === 4 ? .38 : 0),
+				defense: phase * (phase === 4 ? 3 : 2),
+				resistance: Math.min(50, 8 + (phase - 1) * 7 + (phase === 4 ? 12 : 0)),
+				critChance: 5 + phase * 2 + (phase === 4 ? 8 : 0),
+				critMultiplier: phase === 4 ? 1.65 : 1.45
+			};
 		}
 		return profiles;
 	}
@@ -118,12 +116,15 @@
 	const HEAL_DROP_PHASE_BONUS = .025;
 	const HEAL_DROP_ELITE_BONUS = .12;
 	const HEAL_DROP_BOSS_BONUS = .24;
-	const HEALING_AMOUNT = 28;
+	const HEALING_AMOUNTS = [0, 40, 50, 75, 85];
+	function healingAmountForPhase(phase: number) {
+		return HEALING_AMOUNTS[phase] ?? HEALING_AMOUNTS[4];
+	}
 	const shopItems: ShopItem[] = [
 		{
 			id: 'healing', category: 'healing',
 			name: { pt: 'Poção de cura', en: 'Healing potion' },
-			description: { pt: `Adiciona 1 cura ao inventário (recupera até ${HEALING_AMOUNT} de vida).`, en: `Adds 1 healing item (restores up to ${HEALING_AMOUNT} health).` },
+			description: { pt: `Adiciona 1 cura ao inventário (40/50/75/85 de vida conforme a fase).`, en: `Adds 1 healing item (40/50/75/85 health by phase).` },
 			icon: '✚', basePrice: 50, priceMultiplier: 1, maxLevel: null, effect: { type: 'healing', amount: 1 }
 		},
 		{
@@ -135,14 +136,20 @@
 		{
 			id: 'health', category: 'health',
 			name: { pt: 'Vitalidade', en: 'Vitality' },
-			description: { pt: '+20 de vida máxima e recupera 20 de vida ao comprar. Até 3 níveis.', en: '+20 max health and restores 20 health on purchase. Up to 3 levels.' },
+			description: { pt: '+20 de vida máxima e restaura totalmente a vida ao comprar. Até 3 níveis.', en: '+20 max health and fully restores health on purchase. Up to 3 levels.' },
 			icon: '♥', basePrice: 200, priceMultiplier: 1.6, maxLevel: 3, effect: { type: 'maxHealth', amount: 20, restoreOnPurchase: true }
 		},
 		{
-			id: 'defense', category: 'defense',
-			name: { pt: 'Armadura reforçada', en: 'Reinforced armor' },
-			description: { pt: 'Reduz em 2 o dano recebido. Até 3 níveis.', en: 'Reduces incoming damage by 2. Up to 3 levels.' },
-			icon: '⬟', basePrice: 175, priceMultiplier: 1.6, maxLevel: 3, effect: { type: 'defense', amount: 2 }
+			id: 'reinforcedArmor1', category: 'defense',
+			name: { pt: 'Armadura reforçada - Nível 1', en: 'Reinforced armor - Level 1' },
+			description: { pt: '+5 de força, +15 de vida máxima e -1 de dano recebido.', en: '+5 strength, +15 max health and -1 incoming damage.' },
+			icon: '⬟', basePrice: 175, priceMultiplier: 1.6, maxLevel: 1, effect: { type: 'armor', damage: 5, maxHealth: 15, defense: 1 }
+		},
+		{
+			id: 'reinforcedArmor2', category: 'defense',
+			name: { pt: 'Armadura reforçada - Nível 2', en: 'Reinforced armor - Level 2' },
+			description: { pt: '+12 de força, +35 de vida máxima e -3 de dano recebido.', en: '+12 strength, +35 max health and -3 incoming damage.' },
+			icon: '⬟', basePrice: 300, priceMultiplier: 1.8, maxLevel: 1, effect: { type: 'armor', damage: 12, maxHealth: 35, defense: 3 }
 		}
 	];
 	const shopCategories: ShopCategory[] = ['healing', 'damage', 'health', 'defense'];
@@ -183,7 +190,7 @@
 	let boatActivation = false;
 	let boatPuzzleCompleted = false;
 	let boatMessage = '';
-	let shopPurchasedLevels: Record<ShopItemId, number> = { healing: 0, damage: 0, health: 0, defense: 0 };
+	let shopPurchasedLevels: Record<ShopItemId, number> = { healing: 0, damage: 0, health: 0, reinforcedArmor1: 0, reinforcedArmor2: 0 };
 	let damageBonus = 0;
 	let maxHealthBonus = 0;
 	let defenseBonus = 0;
@@ -193,11 +200,13 @@
 	let lastPurchasedItem: ShopItemId | null = null;
 	let shopScoreAnimating = false;
 	let feedbackMessage = '';
+	let pointsGainMessage = '';
 	let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
+	let pointsGainTimer: ReturnType<typeof setTimeout> | null = null;
 	let specialEnergy = 0;
 	const maxSpecialAttacksPerPhase = 2;
 	let specialUsesRemaining = maxSpecialAttacksPerPhase;
-	let exclusiveUsesRemaining = 1;
+	let exclusiveUsesRemaining = 2;
 	const playerCharacter: CharacterId = 'brasa';
 	const heroProfiles: Record<CharacterId, HeroProfile> = characterDefaults;
 	const enemyProfiles = defaultEnemyProfiles;
@@ -223,7 +232,6 @@
 	let enemyDefeatedFx = false;
 	let bossDefeatedFx = false;
 	let playerDefeatedFx = false;
-	let audioContext: AudioContext | null = null;
 
 	onMount(() => {
 		const savedLanguage = localStorage.getItem('dark-island-language');
@@ -309,10 +317,10 @@
 			wrongRelicSocket: 'Esta relíquia pertence a outro encaixe.',
 			relicActivation: 'As quatro relíquias foram reunidas!',
 			relicsContinue: 'Levar as relíquias ao barco',
-			boatTitle: 'Fase 5 — A Cabine',
+			boatTitle: 'Fase 5 — Embarcação de fuga',
 			boatIntro: 'A cabine guarda o mecanismo que pode tirar você da ilha.',
 			boatInstruction: 'Selecione cada relíquia e coloque-a no compartimento indicado.',
-			boatSlotLabels: ['Bomba d’água', 'Leme', 'Bússola', 'Motor'],
+			boatSlotLabels: ['Bateria principal', 'Módulo de navegação', 'Ignição', 'Controle de propulsão'],
 			boatWrongSlot: 'Esse item não corresponde a este compartimento.',
 			boatActivation: 'O mecanismo desperta. O barco está pronto!',
 			escapeInProgress: 'O barco parte rumo ao horizonte...',
@@ -383,10 +391,10 @@
 			wrongRelicSocket: 'This relic belongs in a different socket.',
 			relicActivation: 'The four relics have been reunited!',
 			relicsContinue: 'Bring the relics aboard',
-			boatTitle: 'Phase 5 — The Cabin',
+			boatTitle: 'Phase 5 — Escape Vessel',
 			boatIntro: 'The cabin holds the mechanism that can get you off the island.',
 			boatInstruction: 'Select each relic and place it in the indicated compartment.',
-			boatSlotLabels: ['Bilge pump', 'Rudder', 'Compass', 'Engine'],
+			boatSlotLabels: ['Main battery', 'Navigation module', 'Ignition', 'Propulsion control'],
 			boatWrongSlot: 'That item does not belong in this compartment.',
 			boatActivation: 'The mechanism awakens. The boat is ready!',
 			escapeInProgress: 'The boat sails toward the horizon...',
@@ -397,75 +405,75 @@
 
 	const phases = [
 		{
-			name: { pt: 'Costa Esquecida', en: 'Forgotten Coast' },
+			name: { pt: 'Praia dos Naufrágios', en: 'Shipwreck Beach' },
 			enemies: {
-				pt: ['Rato das Sombras', 'Caranguejo Noturno', 'Morcego da Praia', 'Saqueador Naufragado', 'Guardião do Naufrágio'],
-				en: ['Shadow Rat', 'Night Crab', 'Beach Bat', 'Shipwreck Raider', 'Wreck Guardian']
+				pt: ['Mini-Chefe Guardião do Naufrágio'],
+				en: ['Wreck Guardian Mini-Boss']
 			},
 			attacks: {
-				pt: ['Mordida Sombria', 'Pinça Esmagadora', 'Mergulho Noturno', 'Gancho Enferrujado', 'Maré do Naufrágio'],
-				en: ['Shadow Bite', 'Crushing Claw', 'Night Dive', 'Rusty Hook', 'Wreck Tide']
+				pt: ['Maré do Naufrágio'],
+				en: ['Wreck Tide']
 			},
-			visuals: ['rat', 'crab', 'bat', 'raider', 'guardian'],
-			attackPower: [0, 1, 1, 2, 5]
+			visuals: ['guardian'],
+			attackPower: [5]
 		},
 		{
-			name: { pt: 'Floresta Sussurrante', en: 'Whispering Forest' },
+			name: { pt: 'Pântano das Sombras', en: 'Shadow Swamp' },
 			enemies: {
-				pt: ['Lobo da Névoa', 'Aranha Tecelã', 'Espírito Verde', 'Coruja Venenosa', 'Caçador de Cipós', 'Mestre das Raízes'],
-				en: ['Mist Wolf', 'Weaver Spider', 'Green Spirit', 'Venom Owl', 'Vine Stalker', 'Root Master']
+				pt: ['Mini-Chefe Mestre das Raízes'],
+				en: ['Root Master Mini-Boss']
 			},
 			attacks: {
-				pt: ['Uivo da Névoa', 'Teia Paralisante', 'Espinhos Vivos', 'Chuva Tóxica', 'Laço de Espinhos', 'Prisão de Raízes'],
-				en: ['Mist Howl', 'Paralyzing Web', 'Living Thorns', 'Toxic Rain', 'Thorn Snare', 'Root Prison']
+				pt: ['Prisão de Raízes'],
+				en: ['Root Prison']
 			},
-			visuals: ['wolf', 'spider', 'spirit', 'owl', 'spirit', 'root-master'],
-			attackPower: [1, 1, 2, 3, 3, 6]
+			visuals: ['root-master'],
+			attackPower: [7]
 		},
 		{
-			name: { pt: 'Caverna Azul', en: 'Blue Cave' },
+			name: { pt: 'Cavernas de Cristal', en: 'Crystal Caverns' },
 			enemies: {
-				pt: ['Peixe Predador', 'Minerador Perdido', 'Golem de Cristal', 'Sereia Abissal', 'Sentinela de Coral', 'Mestre da Água'],
-				en: ['Predatory Fish', 'Lost Miner', 'Crystal Golem', 'Abyssal Siren', 'Coral Sentinel', 'Water Master']
+				pt: ['Mini-Chefe Mestre da Água'],
+				en: ['Water Master Mini-Boss']
 			},
 			attacks: {
-				pt: ['Mordida Abissal', 'Picareta Sísmica', 'Estilhaço Cristalino', 'Canto das Profundezas', 'Lança de Coral', 'Maré Devastadora'],
-				en: ['Abyssal Bite', 'Seismic Pickaxe', 'Crystal Shards', 'Deepwater Song', 'Coral Spear', 'Crushing Tide']
+				pt: ['Maré Devastadora'],
+				en: ['Crushing Tide']
 			},
-			visuals: ['fish', 'miner', 'golem', 'siren', 'golem', 'water-master'],
-			attackPower: [1, 2, 3, 4, 4, 7]
+			visuals: ['water-master'],
+			attackPower: [9]
 		},
 		{
-			name: { pt: 'Templo Sombrio', en: 'Dark Temple' },
+			name: { pt: 'O Castelo Sombrio', en: 'The Dark Castle' },
 			enemies: {
-				pt: ['Sentinela', 'Cavaleiro Negro', 'Quimera', 'Cultista do Vazio', 'Espectro do Templo', 'Soberano das Sombras'],
-				en: ['Sentinel', 'Black Knight', 'Chimera', 'Void Cultist', 'Temple Wraith', 'Shadow Sovereign']
+				pt: ['Boss Final Soberano das Sombras'],
+				en: ['Shadow Sovereign Final Boss']
 			},
 			attacks: {
-				pt: ['Lança Espectral', 'Corte da Ruína', 'Sopro Quimérico', 'Ritual do Vazio', 'Toque do Vazio', 'Eclipse Final'],
-				en: ['Spectral Lance', 'Ruin Slash', 'Chimera Breath', 'Void Ritual', 'Void Touch', 'Final Eclipse']
+				pt: ['Eclipse Final'],
+				en: ['Final Eclipse']
 			},
-			visuals: ['sentinel', 'knight', 'chimera', 'cultist', 'cultist', 'sovereign'],
-			attackPower: [2, 3, 3, 4, 5, 8]
+			visuals: ['sovereign'],
+			attackPower: [12]
 		}
 	];
 
 	const phaseRewards = [
 		{
-			name: { pt: 'Pérola da Maré', en: 'Tide Pearl' },
-			description: { pt: 'Relíquia recuperada para avançar na jornada.', en: 'Relic recovered to continue the journey.' }
+			name: { pt: 'Bateria principal', en: 'Main battery' },
+			description: { pt: 'Objeto do barco conquistado na Fase 1.', en: 'Boat component conquered in Phase 1.' }
 		},
 		{
-			name: { pt: 'Amuleto das Raízes', en: 'Root Amulet' },
-			description: { pt: 'Relíquia recuperada para avançar na jornada.', en: 'Relic recovered to continue the journey.' }
+			name: { pt: 'Módulo de navegação', en: 'Navigation module' },
+			description: { pt: 'Objeto do barco conquistado na Fase 2.', en: 'Boat component conquered in Phase 2.' }
 		},
 		{
-			name: { pt: 'Cristal Abissal', en: 'Abyssal Crystal' },
-			description: { pt: 'Relíquia recuperada para avançar na jornada.', en: 'Relic recovered to continue the journey.' }
+			name: { pt: 'Ignição', en: 'Ignition' },
+			description: { pt: 'Objeto do barco conquistado na Fase 3.', en: 'Boat component conquered in Phase 3.' }
 		},
 		{
-			name: { pt: 'Coração da Ilha', en: 'Heart of the Island' },
-			description: { pt: 'Relíquia lendária recuperada após derrotar o chefe final.', en: 'A legendary relic claimed after defeating the final boss.' }
+			name: { pt: 'Controle de propulsão do barco', en: 'Boat propulsion control' },
+			description: { pt: 'Objeto do barco conquistado na Fase 4.', en: 'Boat component conquered in Phase 4.' }
 		}
 	];
 
@@ -480,7 +488,12 @@
 			: battleMessageKey === 'damaged'
 				? (language === 'pt' ? `${enemyAttackName}! O inimigo causou ${enemyAttackDamage} pontos de dano.` : `${enemyAttackName}! The enemy dealt ${enemyAttackDamage} damage.`)
 				: (language === 'pt' ? `Você recuperou ${healAmount} pontos de vida. ${enemyAttackName} causou ${enemyAttackDamage} pontos de dano.` : `You recovered ${healAmount} health. ${enemyAttackName} dealt ${enemyAttackDamage} damage.`);
-	$: selectedAttacks = attackLibrary[playerCharacter];
+	$: selectedAttacks = attackLibrary[playerCharacter].map((attack, index) => ({
+		...attack,
+		name: language === 'pt'
+			? ['Chutar', 'Golpe de socos', 'Defender', 'Cabeçada', 'Golpe especial'][index]
+			: ['Kick', 'Punch combo', 'Defend', 'Headbutt', 'Special strike'][index]
+	}));
 	$: selectedCombos = comboLibrary[playerCharacter];
 	$: playerProfile = heroProfiles[playerCharacter];
 	$: enemyProfileKey = `${selectedPhase}-${enemyIndex}`;
@@ -490,7 +503,7 @@
 	$: playerMaxHp = getPlayerMaxHp(selectedPhase);
 	$: playerHealthPercent = Math.max(0, playerHp / playerMaxHp * 100);
 	$: selectedPhaseUnlocked = isPhaseUnlocked(
-		selectedPhase, unlockedPhase, rewardedPhases, collectedRelics, relicEventCompleted, relicActivationComplete
+		selectedPhase, unlockedPhase, rewardedPhases, collectedRelics
 	);
 	$: selectedPhaseName = getPhaseName(selectedPhase, language, t);
 
@@ -515,17 +528,12 @@
 		phase: number,
 		highestUnlocked = unlockedPhase,
 		completedPhases = rewardedPhases,
-		relics = collectedRelics,
-		eventCompleted = relicEventCompleted,
-		activationComplete = relicActivationComplete
+		relics = collectedRelics
 	) {
 		if (phase >= 1 && phase <= 4) return phase <= highestUnlocked;
 		return phase === 5
-			&& highestUnlocked >= 5
 			&& completedPhases.has(4)
-			&& relics.size === phaseRewards.length
-			&& eventCompleted
-			&& activationComplete;
+			&& relics.size === phaseRewards.length;
 	}
 
 	function isPhaseCompleted(phase: number, completedPhases = rewardedPhases, boatCompleted = boatPuzzleCompleted) {
@@ -555,8 +563,7 @@
 		if (phase === 5) {
 			return [
 				{ label: translationsForLanguage.phaseRequirement(4), complete: completedPhases.has(4), kind: 'phase' },
-				{ label: translationsForLanguage.phaseFiveRelicsRequirement, complete: relics.size === phaseRewards.length, kind: 'relic' },
-				{ label: translationsForLanguage.phaseFiveAltarRequirement, complete: eventCompleted && activationComplete, kind: 'event' }
+				{ label: translationsForLanguage.phaseFiveRelicsRequirement, complete: relics.size === phaseRewards.length, kind: 'relic' }
 			];
 		}
 		return [];
@@ -564,37 +571,6 @@
 
 	function effectLabel(effect: ElementalEffect) {
 		return t[effect];
-	}
-
-	function playCombatSound(sound: AttackSound) {
-		if (typeof window === 'undefined' || typeof window.AudioContext === 'undefined') return;
-		audioContext ??= new window.AudioContext();
-		if (audioContext.state === 'suspended') void audioContext.resume();
-		const presets: Record<AttackSound, { start: number; end: number; type: OscillatorType }> = {
-			slash: { start: 520, end: 180, type: 'sawtooth' },
-			impact: { start: 150, end: 65, type: 'triangle' },
-			fire: { start: 220, end: 90, type: 'sawtooth' },
-			electricity: { start: 900, end: 180, type: 'square' },
-			ice: { start: 720, end: 420, type: 'sine' },
-			energy: { start: 310, end: 620, type: 'triangle' },
-			magic: { start: 460, end: 250, type: 'sine' },
-			critical: { start: 980, end: 260, type: 'square' }
-		};
-		const context = audioContext;
-		const preset = presets[sound];
-		const oscillator = context.createOscillator();
-		const gain = context.createGain();
-		const now = context.currentTime;
-		oscillator.type = preset.type;
-		oscillator.frequency.setValueAtTime(preset.start, now);
-		oscillator.frequency.exponentialRampToValueAtTime(preset.end, now + .18);
-		gain.gain.setValueAtTime(.0001, now);
-		gain.gain.exponentialRampToValueAtTime(.16, now + .015);
-		gain.gain.exponentialRampToValueAtTime(.0001, now + .2);
-		oscillator.connect(gain);
-		gain.connect(context.destination);
-		oscillator.start(now);
-		oscillator.stop(now + .21);
 	}
 
 	function registerComboStep(attackId: string): { multiplier: number; name: string } {
@@ -641,12 +617,14 @@
 
 	function getPlayerMaxHp(phase: number) {
 		const level = getDifficultyLevel(phase);
-		return heroProfiles[playerCharacter].maxHp + Math.floor((level - 1) / 2) * 5 + maxHealthBonus;
+		const phaseIncrease = 1 + (phase - 1) * .12;
+		return Math.round(heroProfiles[playerCharacter].maxHp * phaseIncrease) + Math.floor((level - 1) / 2) * 5 + maxHealthBonus;
 	}
 
 	function enemyMaxHp(phase: number, index = enemyIndex) {
-		const bossIndex = phases[phase - 1].enemies.pt.length - 1;
-		const baseHealth = 45 + phase * 8 + index * 3 + (index === bossIndex ? 25 + phase * 4 : 0);
+		const miniBossBase = [95, 125, 160][phase - 1] ?? 210;
+		const bossBase = 230;
+		const baseHealth = phase === 4 ? bossBase : miniBossBase;
 		return Math.round(baseHealth * (1 + (getDifficultyLevel(phase) - 1) * .055));
 	}
 
@@ -660,17 +638,27 @@
 		}, 3200);
 	}
 
+	function showPoints(points: number) {
+		if (points <= 0) return;
+		pointsGainMessage = t.pointsEarned(points);
+		if (pointsGainTimer) clearTimeout(pointsGainTimer);
+		pointsGainTimer = setTimeout(() => {
+			pointsGainMessage = '';
+			pointsGainTimer = null;
+		}, 2400);
+	}
+
 	function rewardDefeatedEnemy() {
 		const encounterKey = `${selectedPhase}-${enemyIndex}`;
 		if (rewardedEncounters.has(encounterKey)) return { points: 0, messages: [] as string[] };
 
 		const previousLevel = getDifficultyLevel(selectedPhase);
-		const isBoss = enemyIndex === phases[selectedPhase - 1].enemies.pt.length - 1;
+		const isBoss = selectedPhase === 4 && enemyIndex === phases[selectedPhase - 1].enemies.pt.length - 1;
 		const points = 25 + selectedPhase * 12 + enemyIndex * 14 + (isBoss ? 120 : 0);
 		score += points;
 		defeatedEnemyCount += 1;
 		rewardedEncounters = new Set(rewardedEncounters).add(encounterKey);
-		const messages = [t.pointsEarned(points)];
+		const messages: string[] = [];
 
 		const dropChance = Math.min(
 			.72,
@@ -701,7 +689,7 @@
 		lastDamageDealt = 0;
 		specialEnergy = 0;
 		specialUsesRemaining = maxSpecialAttacksPerPhase;
-		exclusiveUsesRemaining = 1;
+		exclusiveUsesRemaining = 2;
 		comboSequence = [];
 		if (comboResetTimer) clearTimeout(comboResetTimer);
 		comboResetTimer = null;
@@ -729,7 +717,11 @@
 			if (phaseToStart === 5) {
 				phaseFiveJustUnlocked = false;
 				screen = 'boat';
-				journeyStarting = false;
+				phaseIntro = true;
+				setTimeout(() => {
+					phaseIntro = false;
+					journeyStarting = false;
+				}, 5000);
 				return;
 			}
 			setupBattle(phaseToStart);
@@ -763,8 +755,6 @@
 		attackDurationMs = Math.max(320, 900 - attackToUse.speed * 95);
 		lastAttackCritical = Math.random() * 100 < heroProfiles[playerCharacter].critChance;
 		criticalFx = lastAttackCritical;
-		if (lastAttackCritical) playCombatSound('critical');
-		playCombatSound(attackToUse.sound);
 		setTimeout(() => {
 			actionAnimating = false;
 			playerAttackFx = false;
@@ -791,10 +781,11 @@
 		const targetRange = enemyIndex === phases[selectedPhase - 1].enemies.pt.length - 1 ? 3 : 2;
 		const rangeMultiplier = attackToUse.range >= targetRange ? 1 : .65;
 		const criticalMultiplier = lastAttackCritical ? profile.critMultiplier : 1;
-		const playerPower = profile.power * (1 + (level - 1) * .025);
+		const playerPower = profile.power * (1 + (level - 1) * .025) * (1 + (phase - 1) * .1);
 		const enemyResistance = Math.min(55, targetProfile.resistance + (level - 1) * 1.5);
 		const enemyDefense = targetProfile.defense + Math.floor((level - 1) / 2);
-		const rawDamage = (attackToUse.damage + damageBonus) * playerPower * combo.multiplier * rangeMultiplier * criticalMultiplier;
+		const phaseDamageIncrease = 1 + completedPhaseCount * .12;
+		const rawDamage = (attackToUse.damage + damageBonus) * playerPower * combo.multiplier * rangeMultiplier * criticalMultiplier * phaseDamageIncrease;
 		const damage = Math.max(1, Math.round(rawDamage * (1 - enemyResistance / 100) - enemyDefense));
 		lastDamageDealt = damage;
 		enemyHp -= damage;
@@ -803,9 +794,10 @@
 			const reward = rewardDefeatedEnemy();
 			if (enemyIndex === phases[selectedPhase - 1].enemies.pt.length - 1) {
 				bossDefeatedFx = true;
-				completePhase(reward.messages);
+				completePhase(reward.messages, reward.points);
 				return;
 			}
+			showPoints(reward.points);
 			showFeedback(reward.messages);
 			setTimeout(() => {
 				enemyIndex += 1;
@@ -816,17 +808,17 @@
 			return;
 		}
 		enemyHitFx = true;
-		enemyAttack();
+		enemyAttack(false, attackToUse.id.endsWith('-defend'));
 	}
 
-	function enemyAttack(preserveMessage = false) {
+	function enemyAttack(preserveMessage = false, defending = false) {
 		lastEnemyAttackIndex = enemyIndex;
 		enemyAttackFx = true;
 		playerHitFx = true;
 		const enemyProfile = enemyProfiles[enemyProfileKey];
 		const level = getDifficultyLevel(selectedPhase);
-		const rawDamage = (3 + selectedPhase + Math.floor(Math.random() * 5) + phases[selectedPhase - 1].attackPower[enemyIndex])
-			* enemyProfile.power * (1 + (level - 1) * .045);
+		const rawDamage = ((3 + selectedPhase + Math.floor(Math.random() * 5) + phases[selectedPhase - 1].attackPower[enemyIndex])
+			* enemyProfile.power * (1 + (level - 1) * .045)) * (defending ? .25 : 1);
 		const criticalChance = Math.min(35, enemyProfile.critChance + (level - 1) * 1.5);
 		const critical = Math.random() * 100 < criticalChance;
 		const playerDefense = heroProfiles[playerCharacter].defense + Math.floor((level - 1) / 2) + defenseBonus;
@@ -839,7 +831,6 @@
 		playerHp -= damage;
 		enemyAttackDamage = damage;
 		enemyCriticalFx = critical;
-		playCombatSound(critical ? 'critical' : (['impact', 'magic', 'ice', 'energy'] as AttackSound[])[selectedPhase - 1]);
 		if (!preserveMessage) {
 			battleMessageKey = 'damaged';
 		}
@@ -864,45 +855,45 @@
 			playerHitFx = false;
 			enemyCriticalFx = false;
 		}, 560);
-		const healed = Math.min(HEALING_AMOUNT, playerMaxHp - playerHp);
+		const healed = Math.min(healingAmountForPhase(selectedPhase), playerMaxHp - playerHp);
 		playerHp += healed;
 		healAmount = healed;
 		battleMessageKey = 'healed';
 		enemyAttack(true);
 	}
 
-	function completePhase(messages: string[]) {
+	function completePhase(messages: string[], defeatedEnemyPoints = 0) {
 		const previousLevel = getDifficultyLevel(selectedPhase);
 		completedPhase = selectedPhase;
+		let phaseBonus = 0;
 		if (!rewardedPhases.has(selectedPhase)) {
-			const phaseBonus = 150 + selectedPhase * 50;
+			phaseBonus = 150 + selectedPhase * 50;
 			score += phaseBonus;
 			completedPhaseCount += 1;
 			rewardedPhases = new Set(rewardedPhases).add(selectedPhase);
 			collectedRelics = new Set(collectedRelics).add(selectedPhase - 1);
-			messages.push(t.phaseScore(phaseBonus));
 		}
 		const nextLevel = getDifficultyLevel(selectedPhase);
 		if (nextLevel > previousLevel) {
 			messages.push(t.difficultyIncreased(nextLevel, t.difficultyNames[nextLevel - 1]));
 		}
+		showPoints(defeatedEnemyPoints + phaseBonus);
 		showFeedback(messages);
 		finisherActive = true;
-		playCombatSound(heroProfiles[playerCharacter].finisherSound);
-		if (selectedPhase < 4) unlockedPhase = Math.max(unlockedPhase, selectedPhase + 1);
+		if (selectedPhase <= 4) unlockedPhase = Math.max(unlockedPhase, selectedPhase + 1);
 		setTimeout(() => {
 			finisherActive = false;
 			if (selectedPhase === 4) {
-				if (!relicEventCompleted && !relicEventStarted && collectedRelics.size === phaseRewards.length) {
-					relicEventStarted = true;
-					screen = 'relics';
-				} else {
-					screen = 'store';
-				}
+				phaseFiveJustUnlocked = false;
+				screen = 'boat';
+				phaseIntro = true;
+				setTimeout(() => {
+					phaseIntro = false;
+				}, 5000);
 			} else {
 				screen = 'store';
 			}
-		}, 2000);
+		}, 3000);
 	}
 
 	function continueFromRelicEvent() {
@@ -912,7 +903,7 @@
 	}
 
 	function shopItemPrice(item: ShopItem, purchasedLevels = shopPurchasedLevels) {
-		return Math.round(item.basePrice * item.priceMultiplier ** purchasedLevels[item.id]);
+		return item.basePrice;
 	}
 
 	function canBuyShopItem(
@@ -962,15 +953,16 @@
 				damageBonus += item.effect.amount;
 				break;
 			case 'maxHealth': {
-				const previousMaxHealth = getPlayerMaxHp(selectedPhase);
 				maxHealthBonus += item.effect.amount;
 				const nextMaxHealth = getPlayerMaxHp(selectedPhase);
-				const restoredHealth = item.effect.restoreOnPurchase ? nextMaxHealth - previousMaxHealth : 0;
-				playerHp = Math.min(nextMaxHealth, playerHp + restoredHealth);
+				playerHp = item.effect.restoreOnPurchase ? nextMaxHealth : Math.min(nextMaxHealth, playerHp);
 				break;
 			}
-			case 'defense':
-				defenseBonus += item.effect.amount;
+			case 'armor':
+				damageBonus += item.effect.damage;
+				maxHealthBonus += item.effect.maxHealth;
+				defenseBonus += item.effect.defense;
+				playerHp = getPlayerMaxHp(selectedPhase);
 				break;
 		}
 		lastPurchasedItem = item.id;
@@ -1027,11 +1019,9 @@
 		altarSlots = nextSlots;
 		selectedAltarRelic = null;
 		altarMessage = '';
-		playCombatSound('magic');
 		if (nextSlots.every((relic) => relic !== null)) {
 			relicActivationStarted = true;
 			altarMessage = t.relicActivation;
-			playCombatSound('electricity');
 			setTimeout(() => {
 				relicActivationComplete = true;
 				relicEventCompleted = true;
@@ -1048,21 +1038,15 @@
 	}
 
 	function placeBoatRelic(slotIndex: number) {
-		if (boatActivation || boatPuzzleCompleted || selectedBoatRelic === null || boatSlots[slotIndex] !== null) return;
-		if (selectedBoatRelic !== slotIndex) {
-			boatMessage = t.boatWrongSlot;
-			return;
-		}
+		if (boatActivation || boatPuzzleCompleted || boatSlots[slotIndex] !== null || !collectedRelics.has(slotIndex)) return;
 		const nextSlots = [...boatSlots];
-		nextSlots[slotIndex] = selectedBoatRelic;
+		nextSlots[slotIndex] = slotIndex;
 		boatSlots = nextSlots;
 		selectedBoatRelic = null;
 		boatMessage = '';
-		playCombatSound('impact');
 		if (nextSlots.every((relic) => relic !== null)) {
 			boatActivation = true;
 			boatMessage = t.boatActivation;
-			playCombatSound('electricity');
 			setTimeout(() => {
 				boatPuzzleCompleted = true;
 				boatActivation = false;
@@ -1075,6 +1059,11 @@
 	function returnToMap() {
 		screen = 'map';
 		resultType = null;
+	}
+
+	function restartToMap() {
+		resetJourney();
+		screen = 'map';
 	}
 
 	function resetJourney() {
@@ -1103,7 +1092,7 @@
 		boatActivation = false;
 		boatPuzzleCompleted = false;
 		boatMessage = '';
-		shopPurchasedLevels = { healing: 0, damage: 0, health: 0, defense: 0 };
+		shopPurchasedLevels = { healing: 0, damage: 0, health: 0, reinforcedArmor1: 0, reinforcedArmor2: 0 };
 		damageBonus = 0;
 		maxHealthBonus = 0;
 		defenseBonus = 0;
@@ -1126,10 +1115,14 @@
 	class="game-page"
 	class:map-screen={screen === 'map'}
 	class:combat-layout={screen === 'battle'}
+	class:phase-five-screen={screen === 'boat'}
 	class:phase-one-battle={screen === 'battle' && selectedPhase === 1}
 	class:phase-two-battle={screen === 'battle' && selectedPhase === 2}
 	class:phase-three-battle={screen === 'battle' && selectedPhase === 3}
 	class:phase-four-battle={screen === 'battle' && selectedPhase === 4}
+	style={screen === 'boat'
+		? `background-image:url('${language === 'en' ? '/images/fase5ingles.jpeg' : '/images/fase5.jpeg'}');background-position:center;background-size:cover;background-repeat:no-repeat`
+		: undefined}
 >
 	<div class="language-switcher" role="group" aria-label={t.language}>
 		<span>{t.language}</span>
@@ -1153,7 +1146,7 @@
 		<section class="map-layout" class:journey-exiting={journeyStarting}>
 			<div class="map-panel">
 				<div class="island-map" aria-label={t.mapTitle}>
-					<img src="/images/mapa.jpeg" alt={t.mapImageAlt} />
+					<img src={language === 'pt' ? '/images/mapa.jpeg' : '/images/mapaingles.jpeg'} alt={t.mapImageAlt} />
 					<div class="map-matrix" aria-hidden="true">
 						<table>
 							{#each mapMatrix as row}
@@ -1167,7 +1160,7 @@
 					</div>
 					{#each mapPointPositions as position, index}
 						{@const phase = index + 1}
-						{@const phaseUnlocked = isPhaseUnlocked(phase, unlockedPhase, rewardedPhases, collectedRelics, relicEventCompleted, relicActivationComplete)}
+						{@const phaseUnlocked = isPhaseUnlocked(phase, unlockedPhase, rewardedPhases, collectedRelics)}
 						<button
 							class="map-point"
 							class:selected={selectedPhase === phase}
@@ -1279,6 +1272,9 @@
 			{#if feedbackMessage}
 				<div class="game-feedback" role="status" aria-live="polite">{feedbackMessage}</div>
 			{/if}
+			{#if pointsGainMessage}
+				<div class="points-notification" role="status" aria-live="polite">{pointsGainMessage}</div>
+			{/if}
 			<div class="fighters">
 				<div
 					class="fighter player-fighter"
@@ -1337,7 +1333,7 @@
 								{/each}
 							</div>
 							<span>{t.specialUses}: {specialUsesRemaining}/{maxSpecialAttacksPerPhase}</span>
-							<span>{t.exclusiveUses}: {exclusiveUsesRemaining}/1</span>
+							<span>{t.exclusiveUses}: {exclusiveUsesRemaining}/2</span>
 						</div>
 					</div>
 				</div>
@@ -1351,8 +1347,8 @@
 						class={`character-stage enemy-avatar phase-${selectedPhase} visual-${enemyVisual}`}
 						class:hit={enemyHitFx}
 						class:defeated={enemyDefeatedFx}
-						class:boss-enemy={enemyIndex === phases[selectedPhase - 1].enemies.pt.length - 1}
-						class:boss-defeated={bossDefeatedFx}
+						class:boss-enemy={selectedPhase === 4 && enemyIndex === phases[selectedPhase - 1].enemies.pt.length - 1}
+						class:boss-defeated={selectedPhase === 4 && bossDefeatedFx}
 					>
 						<svg class="character-art" viewBox="0 0 180 220" aria-hidden="true" focusable="false">
 							<ellipse cx="90" cy="210" rx="47" ry="8" fill="rgba(0,0,0,.5)" />
@@ -1504,9 +1500,13 @@
 						{/each}
 					</div>
 					<p class="finisher-kicker">{t.finisherLabel}</p>
-					<h2>{playerProfile.finisherName}</h2>
-					<p>{t.winner}: {playerProfile.name}</p>
+					<h2>{language === 'pt' ? 'Você venceu a fase' : 'You won the phase'}</h2>
 					<span class="finisher-caption">{phases[selectedPhase - 1].name[language]}</span>
+					<strong class="phase-reward-victory">
+						{language === 'pt'
+							? `Você venceu o inimigo e conquistou: ${phaseRewards[selectedPhase - 1].name.pt}`
+							: `You defeated the enemy and conquered: ${phaseRewards[selectedPhase - 1].name.en}`}
+					</strong>
 				</div>
 			{/if}
 			{#if phaseIntro}
@@ -1555,7 +1555,6 @@
 										<span class="shop-item-icon" aria-hidden="true">{item.icon}</span>
 										<div>
 											<h3>{item.name[language]}</h3>
-											<p>{item.description[language]}</p>
 										</div>
 									</div>
 									<div class="shop-item-details">
@@ -1663,34 +1662,14 @@
 		</section>
 	{:else if screen === 'boat'}
 		<section class="boat-stage" class:boat-awakening={boatActivation} aria-labelledby="boat-title">
-			<header class="event-heading">
-				<p class="eyebrow">{t.phase} 5</p>
-				<h1 id="boat-title">{t.boatTitle}</h1>
-				<p>{t.boatIntro}</p>
-			</header>
-			<div class="cabin-illustration" aria-hidden="true">
-				<svg viewBox="0 0 820 290">
-					<defs>
-						<linearGradient id="cabin-wood" x1="0" x2="0" y1="0" y2="1">
-							<stop stop-color="#73543d" />
-							<stop offset="1" stop-color="#261d24" />
-						</linearGradient>
-						<radialGradient id="cabin-window">
-							<stop stop-color="#86ddf7" stop-opacity=".75" />
-							<stop offset="1" stop-color="#273b5d" stop-opacity=".12" />
-						</radialGradient>
-					</defs>
-					<path d="M0 55 410 0 820 55v235H0Z" fill="#151725" />
-					<path d="M20 75 410 24 800 75v215H20Z" fill="url(#cabin-wood)" stroke="#bd9364" stroke-opacity=".42" stroke-width="8" />
-					<path d="M70 87v197m110-212v212m460-212v212m110-197v197M20 151h780M20 222h780" fill="none" stroke="#bd9364" stroke-opacity=".24" stroke-width="5" />
-					<path d="M320 58h180l-17 112H337Z" fill="#242b45" stroke="#bc9463" stroke-width="10" />
-					<path d="M338 72h144l-10 82H348Z" fill="url(#cabin-window)" />
-					<path d="M410 72v82m-72-40h144" stroke="#c59c6b" stroke-width="7" />
-					<path d="M289 190h242v87H289z" fill="#44352e" stroke="#bd9364" stroke-width="6" />
-					<path d="M305 205h210v58H305z" fill="#241f27" />
-					<path d="M350 216h120v38H350z" fill="#101620" stroke="#c59c6b" stroke-width="3" />
-				</svg>
-			</div>
+			{#if phaseIntro}
+				<div class="phase-overlay phase-intro" role="status" aria-live="polite">
+					<p class="phase-intro-kicker">{t.journeyBegins}</p>
+					<div class="phase-icon">5</div>
+					<h2>{t.phase} 5</h2>
+					<span class="phase-intro-caption">{t.phasePresentation}</span>
+				</div>
+			{/if}
 			<div class="boat-puzzle">
 				<div class="boat-compartments">
 					{#each t.boatSlotLabels as slotLabel, index}
@@ -1699,34 +1678,28 @@
 							class="boat-compartment"
 							class:filled={installedRelic !== null}
 							class:charged={boatActivation}
-							disabled={boatActivation || boatPuzzleCompleted || installedRelic !== null || selectedBoatRelic === null}
+							disabled={boatActivation || boatPuzzleCompleted || installedRelic !== null || !collectedRelics.has(index)}
 							on:click={() => placeBoatRelic(index)}
 						>
-							<span>{installedRelic !== null ? relicIcons[installedRelic] : '＋'}</span>
-							<strong>{slotLabel}</strong>
-							<small>{installedRelic !== null ? phaseRewards[installedRelic].name[language] : t.socketEmpty}</small>
+							<span>{installedRelic !== null ? '✓' : '+'}</span>
+							<strong>{installedRelic !== null ? phaseRewards[index].name[language] : slotLabel}</strong>
 						</button>
 					{/each}
 				</div>
-				<div class="event-relic-inventory boat-relic-inventory">
+				<div class="boat-relic-display" aria-label={language === 'pt' ? 'Relíquias do barco' : 'Boat relics'}>
 					{#each phaseRewards as relic, index}
-						<button
-							class="event-relic-card"
-							class:selected={selectedBoatRelic === index}
-							class:slotted={boatSlots.includes(index)}
-							disabled={!collectedRelics.has(index) || boatSlots.includes(index) || boatActivation || boatPuzzleCompleted}
-							on:click={() => selectBoatRelic(index)}
-						>
-							<span aria-hidden="true">{relicIcons[index]}</span>
+						<div class:installed={boatSlots[index] !== null}>
+							<span>{relicIcons[index]}</span>
 							<strong>{relic.name[language]}</strong>
-							<small>{boatSlots.includes(index) ? t.relicPlaced : t.boatInstruction}</small>
-						</button>
+						</div>
 					{/each}
 				</div>
 			</div>
-			<p class="event-feedback" role="status" aria-live="polite">
-				{boatMessage || (boatActivation ? t.boatActivation : t.boatInstruction)}
-			</p>
+			{#if !phaseIntro}
+				<p class="event-feedback" role="status" aria-live="polite">
+					{boatMessage || (boatActivation ? t.boatActivation : t.boatInstruction)}
+				</p>
+			{/if}
 			{#if boatActivation}
 				<div class="escape-animation" role="status" aria-live="assertive">
 					<svg viewBox="0 0 240 120" aria-hidden="true">
@@ -1743,14 +1716,21 @@
 		<section class="result-box" class:boss-victory={resultType === 'victory'} class:player-defeat={resultType === 'loss'}>
 			{#if resultType === 'victory'}
 				<div class="result-burst" aria-hidden="true"></div>
-				<p class="boss-clear-label">{t.bossDefeated}</p>
-				<h1>{t.escapeTitle}</h1>
-				<p>{t.victoryText}</p>
-				<div class="reward-notice">
-					<span>{t.reward}</span>
-					<strong>{phaseRewards[completedPhase - 1].name[language]}</strong>
-					<p>{phaseRewards[completedPhase - 1].description[language]}</p>
-				</div>
+				{#if boatPuzzleCompleted}
+					<h1>{t.escapeTitle}</h1>
+					<p>{language === 'pt'
+						? 'Parabéns! Você venceu os inimigos, chegou ao barco e fugiu da ilha. O que quer fazer agora?'
+						: 'Congratulations! You defeated the enemies, reached the boat and escaped the island. What would you like to do now?'}</p>
+				{:else}
+					<p class="boss-clear-label">{t.bossDefeated}</p>
+					<h1>{t.escapeTitle}</h1>
+					<p>{t.victoryText}</p>
+					<div class="reward-notice">
+						<span>{t.reward}</span>
+						<strong>{phaseRewards[completedPhase - 1]?.name[language] ?? ''}</strong>
+						<p>{phaseRewards[completedPhase - 1]?.description[language] ?? ''}</p>
+					</div>
+				{/if}
 			{:else}
 				<div class="result-burst" aria-hidden="true"></div>
 				<h1>{t.loss}</h1>
@@ -1758,8 +1738,13 @@
 			{/if}
 			<p class="result-score">{t.currentScore}: <strong>{score}</strong></p>
 			<div class="result-actions">
-				<button class="primary" on:click={returnToMap}>{t.backMap}</button>
-				<a class="secondary" href="/">{t.backHome}</a>
+				{#if boatPuzzleCompleted}
+					<button class="primary" on:click={restartToMap}>{language === 'pt' ? 'Jogar novamente' : 'Play again'}</button>
+					<a class="secondary" href="/">{language === 'pt' ? 'Voltar para a home' : 'Back to home'}</a>
+				{:else}
+					<button class="primary" on:click={returnToMap}>{t.backMap}</button>
+					<a class="secondary" href="/">{t.backHome}</a>
+				{/if}
 			</div>
 		</section>
 	{/if}
@@ -1771,8 +1756,12 @@
 .game-page.phase-one-battle { background:url('/images/fase1.png') center/cover no-repeat fixed; }
 .game-page.combat-layout { height:100vh; min-height:100vh; padding:0; overflow:hidden; }
 .game-page.phase-two-battle { background:url('/images/fase2.jpeg') center/cover no-repeat fixed; }
-.game-page.phase-three-battle { background:url('/images/fase2.jpeg') center/cover no-repeat fixed; }
-.game-page.phase-four-battle { background:url('/images/fase3.jpeg') center/cover no-repeat fixed; }
+.game-page.phase-three-battle { background:url('/images/fase3.jpeg') center/cover no-repeat fixed; }
+.game-page.phase-four-battle { background:url('/images/fase4.jpeg') center/cover no-repeat fixed; }
+.game-page.phase-five-screen { background:url('/images/fase5.jpeg') center/cover no-repeat fixed; }
+.phase-reward-victory { display:block; margin-top:1rem; color:#fff1b7; font-size:clamp(1.35rem,3vw,2.2rem); line-height:1.15; text-shadow:0 3px 14px rgba(0,0,0,.85),0 0 22px rgba(255,218,112,.5); }
+.finisher-overlay h2 { font-size:clamp(2.2rem,5vw,4.2rem); }
+.finisher-overlay .phase-reward-victory { font-size:clamp(1.5rem,3.5vw,2.6rem); }
 .story-box,.result-box { width:min(860px,92vw); max-height:82vh; overflow:auto; border:2px solid rgba(255,255,255,.9); border-radius:12px; background:rgba(7,7,22,.58); padding:2.2rem 3rem; text-align:center; box-shadow:0 0 45px rgba(87,72,179,.25); backdrop-filter:blur(2px); }
 .story-box h1,.result-box h1 { font-size:clamp(2.2rem,5vw,4.2rem); margin:.2rem 0 1.2rem; }
 .story-text { text-align:left; line-height:1.65; color:#ededf7; }
@@ -1844,11 +1833,11 @@
 
 .battle { width:min(950px,94vw); border:1px solid rgba(255,255,255,.7); border-radius:12px; background:rgba(7,7,22,.82); padding:1.5rem; position:relative; overflow:hidden; }
 .combat-layout .battle { width:min(1440px,100%); height:100vh; padding:1rem 1.5rem; border:0; background:transparent; box-shadow:none; overflow:visible; }
-.combat-layout .battle header { position:relative; z-index:4; width:min(950px,100%); margin:5.5rem auto 0; padding:.75rem 1rem; border:1px solid rgba(255,255,255,.55); border-radius:12px; background:rgba(7,7,22,.68); box-shadow:0 8px 28px rgba(0,0,0,.25); backdrop-filter:blur(8px); }
+.combat-layout .battle header { position:relative; z-index:4; width:min(950px,100%); margin:8rem auto 0; padding:.75rem 1rem; border:1px solid rgba(255,255,255,.55); border-radius:12px; background:rgba(7,7,22,.68); box-shadow:0 8px 28px rgba(0,0,0,.25); backdrop-filter:blur(8px); }
 .battle-back-map { position:fixed; top:max(.8rem,env(safe-area-inset-top)); left:max(.8rem,env(safe-area-inset-left)); z-index:20; min-height:42px; padding:.55rem .9rem; border:1px solid rgba(255,255,255,.7); border-radius:8px; color:#fff; background:rgba(13,12,32,.88); box-shadow:0 5px 18px rgba(0,0,0,.35); font-weight:700; cursor:pointer; backdrop-filter:blur(8px); transition:background .2s,transform .2s,opacity .2s; }
 .battle-back-map:hover:not(:disabled) { transform:translateY(-2px); background:rgba(76,63,137,.94); }
 .battle-back-map:disabled { opacity:.5; cursor:not-allowed; }
-.combat-layout .fighters { position:absolute; inset:11rem 1.5rem 5.5rem; display:block; padding:0; pointer-events:none; }
+.combat-layout .fighters { position:absolute; inset:13rem 1.5rem 5.5rem; display:block; padding:0; pointer-events:none; }
 .combat-layout .fighter { position:absolute; bottom:0; width:clamp(180px,22vw,280px); height:100%; pointer-events:auto; }
 .combat-layout .player-fighter { left:5%; }
 .combat-layout .enemy-fighter { right:5%; }
@@ -1871,6 +1860,7 @@
 .healing-count { padding:.35rem .55rem; border:1px solid rgba(168,231,199,.34); border-radius:999px; color:#b8f1d2; background:rgba(47,111,83,.2); font-size:.72rem; font-weight:700; white-space:nowrap; }
 .encounter-progress { color:#e7e4f6; font-size:.8rem; font-weight:700; white-space:nowrap; }
 .game-feedback { position:absolute; top:8.4rem; left:50%; z-index:12; width:min(440px,calc(100% - 2rem)); padding:.75rem 1rem; transform:translateX(-50%); border:1px solid rgba(241,221,155,.55); border-radius:10px; color:#fff5d5; background:rgba(24,18,42,.94); box-shadow:0 10px 32px rgba(0,0,0,.4),0 0 22px rgba(241,221,155,.16); text-align:center; font-size:.82rem; font-weight:700; line-height:1.45; white-space:pre-line; animation:feedback-pop .28s ease-out both; pointer-events:none; }
+.points-notification { position:fixed; right:max(1rem,env(safe-area-inset-right)); bottom:max(1rem,env(safe-area-inset-bottom)); z-index:50; max-width:min(280px,calc(100vw - 2rem)); padding:.65rem .85rem; border:1px solid rgba(241,221,155,.7); border-radius:8px; color:#fff5d5; background:rgba(24,18,42,.96); box-shadow:0 8px 24px rgba(0,0,0,.45),0 0 18px rgba(241,221,155,.18); text-align:right; font-size:.78rem; font-weight:800; white-space:nowrap; animation:feedback-pop .28s ease-out both; pointer-events:none; }
 .fighters { display:grid; grid-template-columns:1fr auto 1fr; gap:1.5rem; align-items:center; text-align:center; padding:2rem 0 1rem; }
 .character-stage { width:min(100%,170px); height:190px; position:relative; margin:auto; display:grid; place-items:center; }
 .character-stage::after { content:""; position:absolute; inset:0; z-index:2; pointer-events:none; opacity:0; background:linear-gradient(135deg,transparent 43%,rgba(255,255,255,.95) 48%,rgba(190,163,255,.85) 51%,transparent 56%); }
@@ -1983,7 +1973,7 @@
 .player-avatar.hero-brasa .character-art { filter:drop-shadow(0 0 14px rgba(255,105,46,.65)) sepia(.2) saturate(1.15); }
 .player-avatar.hero-tempestade .character-art { filter:drop-shadow(0 0 14px rgba(93,220,255,.7)) hue-rotate(35deg) saturate(1.15); }
 .player-avatar.hero-glacial .character-art { filter:drop-shadow(0 0 14px rgba(151,238,255,.7)) hue-rotate(170deg) saturate(.8); }
-.finisher-overlay { position:absolute; inset:0; z-index:10; display:grid; align-content:center; justify-items:center; padding:2rem; overflow:hidden; color:#fff; text-align:center; background:radial-gradient(circle at 50% 45%,rgba(65,35,111,.74),rgba(3,3,14,.96) 68%); animation:finisher-reveal 2s ease both; }
+.finisher-overlay { position:absolute; inset:0; z-index:10; display:grid; align-content:center; justify-items:center; padding:2rem; overflow:hidden; color:#fff; text-align:center; background:rgba(8,7,22,.72); animation:finisher-reveal 2s ease both; }
 .finisher-overlay::before { content:""; position:absolute; inset:-30%; opacity:.38; background:repeating-conic-gradient(from 0deg,transparent 0 10deg,rgba(255,255,255,.12) 11deg 12deg,transparent 13deg 24deg); animation:finisher-rays 18s linear infinite; }
 .finisher-sigil { position:absolute; width:clamp(220px,40vw,480px); aspect-ratio:1; border:2px solid rgba(222,198,255,.55); border-radius:50%; box-shadow:0 0 55px rgba(175,106,255,.48),inset 0 0 55px rgba(175,106,255,.32); animation:finisher-slow 2s ease-in-out both; }
 .finisher-particles { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
@@ -1993,18 +1983,18 @@
 .finisher-overlay h2 { margin:.1rem 0; font-family:Cinzel,serif; font-size:clamp(2rem,6vw,4.5rem); text-shadow:0 0 26px rgba(218,173,255,.85); }
 .finisher-overlay p { margin:.65rem 0; font-size:1.1rem; }
 .finisher-caption { color:#c7c1df; font-size:.8rem; letter-spacing:.1em; text-transform:uppercase; }
-.finisher-fire { background:radial-gradient(circle at 50% 45%,rgba(176,63,20,.78),rgba(15,4,10,.97) 68%); }
+.finisher-fire { background:rgba(8,7,22,.72); }
 .finisher-fire .finisher-sigil { border-color:#ffc18c; box-shadow:0 0 70px rgba(255,84,25,.75),inset 0 0 55px rgba(255,139,47,.45); }
 .finisher-fire .finisher-particles span { color:#ff7a36; }
-.finisher-electricity { background:radial-gradient(circle at 50% 45%,rgba(32,85,157,.78),rgba(3,5,18,.97) 68%); }
+.finisher-electricity { background:rgba(8,7,22,.72); }
 .finisher-electricity .finisher-sigil { border-color:#fff59a; box-shadow:0 0 70px rgba(255,239,67,.7),inset 0 0 55px rgba(67,205,255,.45); }
 .finisher-electricity .finisher-particles span { color:#fff95c; }
-.finisher-ice { background:radial-gradient(circle at 50% 45%,rgba(39,112,145,.78),rgba(2,10,20,.97) 68%); }
+.finisher-ice { background:rgba(8,7,22,.72); }
 .finisher-ice .finisher-sigil { border-color:#bdffff; box-shadow:0 0 70px rgba(78,225,255,.72),inset 0 0 55px rgba(175,250,255,.45); }
 .finisher-ice .finisher-particles span { color:#71eaff; }
-.finisher-energy { background:radial-gradient(circle at 50% 45%,rgba(109,49,148,.78),rgba(8,3,19,.97) 68%); }
+.finisher-energy { background:rgba(8,7,22,.72); }
 .finisher-energy .finisher-particles span { color:#ec70ff; }
-.finisher-magic { background:radial-gradient(circle at 50% 45%,rgba(83,43,145,.78),rgba(6,3,18,.97) 68%); }
+.finisher-magic { background:rgba(8,7,22,.72); }
 .finisher-magic .finisher-particles span { color:#b188ff; }
 .battle.finisher-active .fighter { animation-duration:2.4s !important; }
 .battle.finisher-active .character-art { animation:finisher-slow 2s ease-in-out both; }
@@ -2107,8 +2097,15 @@
 .relic-event > .continue-journey { display:block; margin:0 auto; }
 .cabin-illustration { width:min(820px,100%); height:clamp(180px,30vw,260px); margin:0 auto 1rem; overflow:hidden; border:1px solid rgba(226,192,145,.24); border-radius:16px; background:radial-gradient(ellipse at 50% 70%,rgba(105,145,176,.3),transparent 35%),linear-gradient(180deg,#121a2a,#10101e); box-shadow:inset 0 0 60px rgba(0,0,0,.5); }
 .cabin-illustration svg { width:100%; height:100%; }
-.boat-compartments { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.65rem; }
+.boat-puzzle { position:absolute; inset:0; }
+.boat-compartments { position:absolute; inset:0; }
+.boat-compartments .boat-compartment:nth-child(1) { left:12%; top:62%; }
+.boat-compartments .boat-compartment:nth-child(2) { left:48%; top:32%; }
+.boat-compartments .boat-compartment:nth-child(3) { left:60%; top:66%; }
+.boat-compartments .boat-compartment:nth-child(4) { left:82%; top:49%; }
 .boat-compartment { min-width:0; min-height:88px; display:grid; align-content:center; justify-items:center; gap:.2rem; padding:.5rem; border:1px solid rgba(223,185,131,.4); border-radius:12px; color:#f4e5cf; background:linear-gradient(145deg,rgba(83,60,45,.76),rgba(24,22,32,.92)); text-align:center; transition:transform .2s,border-color .2s,box-shadow .2s; }
+.boat-compartments .boat-compartment { position:absolute; width:clamp(150px,18vw,220px); min-height:72px; transform:translate(-50%,-50%); background:rgba(18,18,34,.78); }
+.boat-compartments .boat-compartment:not(:disabled):hover { transform:translate(-50%,-50%) translateY(-3px); }
 .boat-compartment:not(:disabled) { cursor:pointer; }
 .boat-compartment:not(:disabled):hover { transform:translateY(-3px); border-color:#f3cb8b; }
 .boat-compartment > span { color:#f6d692; font-size:1.35rem; }
@@ -2117,7 +2114,12 @@
 .boat-compartment.filled { border-color:#91e4f7; background:linear-gradient(145deg,rgba(32,97,111,.8),rgba(18,30,44,.95)); box-shadow:0 0 18px rgba(87,221,242,.24); animation:socket-lock .42s ease-out; }
 .boat-compartment.charged { animation:socket-charge 1s ease-in-out infinite alternate; }
 .boat-relic-inventory { margin-top:.85rem; }
-.boat-stage { position:relative; }
+.boat-stage { position:relative; width:min(1400px,96vw); height:min(78vh,820px); min-height:520px; padding:0; border:0; background:transparent; box-shadow:none; overflow:hidden; }
+.boat-stage .event-feedback { position:absolute; z-index:8; left:50%; top:3.8rem; bottom:auto; transform:translateX(-50%); width:max-content; max-width:90%; margin:0; padding:.55rem .85rem; border-radius:8px; background:rgba(8,8,20,.88); text-align:center; }
+.boat-relic-display { position:absolute; z-index:4; left:50%; bottom:2.2rem; display:grid; grid-template-columns:repeat(4,minmax(100px,1fr)); gap:.45rem; width:min(760px,92%); transform:translateX(-50%); }
+.boat-relic-display div { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:.35rem; padding:.45rem .55rem; border:1px solid rgba(243,203,139,.55); border-radius:8px; color:#fff4db; background:rgba(12,12,28,.88); font-size:.68rem; }
+.boat-relic-display div.installed { opacity:.45; }
+.boat-relic-display span { color:#f6d692; font-size:1rem; }
 .boat-stage.boat-awakening { overflow:hidden; }
 .escape-animation { position:absolute; inset:0; z-index:5; display:grid; align-content:center; justify-items:center; gap:.6rem; padding:1rem; border-radius:inherit; background:radial-gradient(ellipse at 50% 55%,rgba(40,117,155,.9),rgba(7,10,27,.97) 72%); text-align:center; animation:escape-reveal .6s ease-out both; }
 .escape-animation svg { width:min(240px,45vw); filter:drop-shadow(0 0 22px rgba(132,228,255,.7)); animation:ship-depart 3.2s ease-in-out both; }
