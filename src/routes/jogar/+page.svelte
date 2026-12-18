@@ -39,6 +39,16 @@
 	} from './page.logic';
 	import { renderStoryTemplate, translations, phases, phaseRewards } from './page.data';
 	import storyTemplate from './story.html?raw';
+	import {
+		isPhaseUnlocked as isPhaseUnlockedUtil,
+		isPhaseCompleted as isPhaseCompletedUtil,
+		getPhaseName as getPhaseNameUtil,
+		getPhaseRequirements as getPhaseRequirementsUtil,
+		effectLabel as effectLabelUtil,
+		getDifficultyLevel as getDifficultyLevelUtil,
+		getPlayerMaxHp as getPlayerMaxHpUtil,
+		enemyMaxHp as enemyMaxHpUtil
+	} from './page.utils';
 
 	let screen: 'story' | 'map' | 'battle' | 'store' | 'relics' | 'boat' | 'result' = 'story';
 	let selectedPhase = 1;
@@ -205,8 +215,7 @@
 		completedPhases = rewardedPhases,
 		relics = collectedRelics
 	) {
-		if (phase >= 1 && phase <= 4) return phase <= highestUnlocked;
-		return phase === 5 && completedPhases.has(4) && relics.size === phaseRewards.length;
+		return isPhaseUnlockedUtil(phase, highestUnlocked, completedPhases, relics);
 	}
 
 	function isPhaseCompleted(
@@ -214,13 +223,11 @@
 		completedPhases = rewardedPhases,
 		boatCompleted = boatPuzzleCompleted
 	) {
-		return phase === 5 ? boatCompleted : completedPhases.has(phase);
+		return isPhaseCompletedUtil(phase, completedPhases, boatCompleted);
 	}
 
 	function getPhaseName(phase: number, currentLanguage = language, translationsForLanguage = t) {
-		return phase === 5
-			? translationsForLanguage.boatTitle
-			: phases[phase - 1].name[currentLanguage];
+		return getPhaseNameUtil(phase, currentLanguage, translationsForLanguage);
 	}
 
 	function getPhaseRequirements(
@@ -231,35 +238,11 @@
 		activationComplete = relicActivationComplete,
 		translationsForLanguage = t
 	): PhaseRequirement[] {
-		if (phase === 1) return [];
-		if (phase <= 4) {
-			return [
-				{
-					label: translationsForLanguage.phaseRequirement(phase - 1),
-					complete: completedPhases.has(phase - 1),
-					kind: 'phase'
-				}
-			];
-		}
-		if (phase === 5) {
-			return [
-				{
-					label: translationsForLanguage.phaseRequirement(4),
-					complete: completedPhases.has(4),
-					kind: 'phase'
-				},
-				{
-					label: translationsForLanguage.phaseFiveRelicsRequirement,
-					complete: relics.size === phaseRewards.length,
-					kind: 'relic'
-				}
-			];
-		}
-		return [];
+		return getPhaseRequirementsUtil(phase, completedPhases, relics, translationsForLanguage);
 	}
 
 	function effectLabel(effect: ElementalEffect) {
-		return t[effect];
+		return effectLabelUtil(effect, t);
 	}
 
 	function registerComboStep(attackId: string): { multiplier: number; name: string } {
@@ -308,25 +291,25 @@
 	}
 
 	function getDifficultyLevel(phase: number) {
-		const progress = defeatedEnemyCount + completedPhaseCount + Math.max(0, phase - 1);
-		return Math.min(MAX_DIFFICULTY_LEVEL, 1 + Math.floor(progress / 5));
+		return getDifficultyLevelUtil(
+			phase,
+			defeatedEnemyCount,
+			completedPhaseCount,
+			MAX_DIFFICULTY_LEVEL
+		);
 	}
 
 	function getPlayerMaxHp(phase: number) {
-		const level = getDifficultyLevel(phase);
-		const phaseIncrease = 1 + (phase - 1) * 0.12;
-		return (
-			Math.round(heroProfiles[playerCharacter].maxHp * phaseIncrease) +
-			Math.floor((level - 1) / 2) * 5 +
+		return getPlayerMaxHpUtil(
+			phase,
+			heroProfiles[playerCharacter].maxHp,
+			getDifficultyLevel(phase),
 			maxHealthBonus
 		);
 	}
 
 	function enemyMaxHp(phase: number, index = enemyIndex) {
-		const miniBossBase = [95, 125, 160][phase - 1] ?? 210;
-		const bossBase = 230;
-		const baseHealth = phase === 4 ? bossBase : miniBossBase;
-		return Math.round(baseHealth * (1 + (getDifficultyLevel(phase) - 1) * 0.055));
+		return enemyMaxHpUtil(phase, getDifficultyLevel(phase));
 	}
 
 	function showFeedback(messages: string[]) {
