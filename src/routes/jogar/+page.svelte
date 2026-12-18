@@ -1,56 +1,26 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-
-	type AttackKind = 'common' | 'special' | 'exclusive';
-	type ElementalEffect = 'physical' | 'fire' | 'electricity' | 'ice' | 'energy' | 'magic';
-	type AttackAnimation = 'slash' | 'thrust' | 'burst' | 'spin' | 'beam';
-	type AttackSound = 'slash' | 'impact' | 'fire' | 'electricity' | 'ice' | 'energy' | 'magic' | 'critical';
-	type ComboLevel = 'basic' | 'advanced';
-	type CombatAttack = {
-		id: string;
-		name: string;
-		kind: AttackKind;
-		damage: number;
-		speed: number;
-		range: number;
-		effect: ElementalEffect;
-		animation: AttackAnimation;
-		sound: AttackSound;
-	};
-	type ComboDefinition = { id: string; name: string; level: ComboLevel; attackIds: string[] };
-	type CombatStats = { power: number; defense: number; resistance: number; critChance: number; critMultiplier: number };
-	type HeroProfile = CombatStats & {
-		name: string;
-		maxHp: number;
-		finisherName: string;
-		finisherEffect: Exclude<ElementalEffect, 'physical'>;
-		finisherSound: AttackSound;
-	};
-	type ShopCategory = 'healing' | 'damage' | 'health' | 'defense';
-	type ShopItemId = 'healing' | 'damage' | 'health' | 'reinforcedArmor1' | 'reinforcedArmor2';
-	type ShopEffect =
-		| { type: 'healing'; amount: number }
-		| { type: 'damage'; amount: number }
-		| { type: 'maxHealth'; amount: number; restoreOnPurchase: boolean }
-		| { type: 'armor'; damage: number; maxHealth: number; defense: number };
-	type ShopItem = {
-		id: ShopItemId;
-		category: ShopCategory;
-		name: Record<'pt' | 'en', string>;
-		description: Record<'pt' | 'en', string>;
-		icon: string;
-		basePrice: number;
-		priceMultiplier: number;
-		maxLevel: number | null;
-		effect: ShopEffect;
-	};
-	type PhaseRequirement = {
-		label: string;
-		complete: boolean;
-		kind: 'phase' | 'relic' | 'event';
-	};
-	const characterIds = ['brasa', 'tempestade', 'glacial'] as const;
-	type CharacterId = (typeof characterIds)[number];
+	import {
+		characterIds,
+		healingAmountForPhase,
+		localizedAttackNames,
+		phaseDamageMultiplier
+	} from '$lib/game';
+	import type {
+		AttackKind,
+		ElementalEffect,
+		AttackAnimation,
+		AttackSound,
+		CombatAttack,
+		ComboDefinition,
+		CombatStats,
+		HeroProfile,
+		ShopCategory,
+		ShopItem,
+		ShopItemId,
+		PhaseRequirement,
+		CharacterId
+	} from '$lib/game';
 	const characterDefaults: Record<CharacterId, HeroProfile> = {
 		brasa: {
 				name: 'Você', power: 1.08, maxHp: 110, defense: 2, resistance: 5, critChance: 15, critMultiplier: 1.5,
@@ -116,10 +86,6 @@
 	const HEAL_DROP_PHASE_BONUS = .025;
 	const HEAL_DROP_ELITE_BONUS = .12;
 	const HEAL_DROP_BOSS_BONUS = .24;
-	const HEALING_AMOUNTS = [0, 40, 50, 75, 85];
-	function healingAmountForPhase(phase: number) {
-		return HEALING_AMOUNTS[phase] ?? HEALING_AMOUNTS[4];
-	}
 	const shopItems: ShopItem[] = [
 		{
 			id: 'healing', category: 'healing',
@@ -490,9 +456,7 @@
 				: (language === 'pt' ? `Você recuperou ${healAmount} pontos de vida. ${enemyAttackName} causou ${enemyAttackDamage} pontos de dano.` : `You recovered ${healAmount} health. ${enemyAttackName} dealt ${enemyAttackDamage} damage.`);
 	$: selectedAttacks = attackLibrary[playerCharacter].map((attack, index) => ({
 		...attack,
-		name: language === 'pt'
-			? ['Chutar', 'Golpe de socos', 'Defender', 'Cabeçada', 'Golpe especial'][index]
-			: ['Kick', 'Punch combo', 'Defend', 'Headbutt', 'Special strike'][index]
+		name: localizedAttackNames(language)[index]
 	}));
 	$: selectedCombos = comboLibrary[playerCharacter];
 	$: playerProfile = heroProfiles[playerCharacter];
@@ -784,7 +748,7 @@
 		const playerPower = profile.power * (1 + (level - 1) * .025) * (1 + (phase - 1) * .1);
 		const enemyResistance = Math.min(55, targetProfile.resistance + (level - 1) * 1.5);
 		const enemyDefense = targetProfile.defense + Math.floor((level - 1) / 2);
-		const phaseDamageIncrease = 1 + completedPhaseCount * .12;
+		const phaseDamageIncrease = phaseDamageMultiplier(completedPhaseCount);
 		const rawDamage = (attackToUse.damage + damageBonus) * playerPower * combo.multiplier * rangeMultiplier * criticalMultiplier * phaseDamageIncrease;
 		const damage = Math.max(1, Math.round(rawDamage * (1 - enemyResistance / 100) - enemyDefense));
 		lastDamageDealt = damage;
