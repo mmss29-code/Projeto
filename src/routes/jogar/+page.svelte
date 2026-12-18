@@ -920,7 +920,7 @@
 
 <svelte:head><title>{t.pageTitle}</title></svelte:head>
 
-// Estrutura principal da página do jogo, com classes condicionais para diferentes telas e fases.
+<!-- Estrutura principal das telas do jogo. -->
 <main
 	class="game-page"
 	class:map-screen={screen === 'map'}
@@ -934,7 +934,7 @@
 		? `background-image:url('${language === 'en' ? '/images/fase5ingles.jpeg' : '/images/fase5.jpeg'}');background-position:center;background-size:cover;background-repeat:no-repeat`
 		: undefined}
 >
-	// Barra de alternância de idioma, permitindo que o jogador escolha entre português e inglês.
+	<!-- Barra de alternância de idioma. -->
 	<div class="language-switcher" role="group" aria-label={t.language}>
 		<span>{t.language}</span>
 		<button
@@ -947,7 +947,6 @@
 			aria-pressed={language === 'en'}
 			on:click={() => setLanguage('en')}>{t.english}</button
 		>
-		// Botão de reinício da jornada, permitindo que o jogador volte ao início da história.
 	</div>
 	{#if screen === 'story'}
 		<!-- Tela inicial: apresenta contexto, missão e ações de entrada/retorno. -->
@@ -978,8 +977,7 @@
 							{/each}
 						</table>
 					</div>
-					// Botões de pontos do mapa para cada fase, com classes condicionais para indicar status (selecionado,
-					bloqueado, desbloqueado, concluído).
+					<!-- Pontos do mapa para cada fase e seu estado atual. -->
 					{#each mapPointPositions as position, index}
 						{@const phase = index + 1}
 						{@const phaseUnlocked = isPhaseUnlocked(
@@ -988,8 +986,6 @@
 							rewardedPhases,
 							collectedRelics
 						)}
-						// Botão de ponto do mapa para cada fase, com classes condicionais para indicar status (selecionado,
-						bloqueado, desbloqueado, concluído).
 						<button
 							class="map-point"
 							class:selected={selectedPhase === phase}
@@ -1020,7 +1016,6 @@
 						<p class="phase-unlock-notice" role="status" aria-live="polite">
 							{t.phaseUnlockedNotice(5, t.boatTitle)}
 						</p>
-						// Botão de continuar para a fase 5, permitindo que o jogador avance para o evento do barco.
 					{/if}
 					<p class="eyebrow">{t.selectedPhase}</p>
 					<div
@@ -1047,8 +1042,6 @@
 						class:completed={isPhaseCompleted(selectedPhase, rewardedPhases, boatPuzzleCompleted)}
 						role="status"
 					>
-						// Indica se a fase selecionada está desbloqueada, bloqueada ou concluída, usando ícones
-						e texto apropriados.
 						<span aria-hidden="true">{selectedPhaseUnlocked ? '✓' : '🔒'}</span>
 						<strong>
 							{selectedPhase === 5 && boatPuzzleCompleted
